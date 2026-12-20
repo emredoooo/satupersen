@@ -1,4 +1,4 @@
-import { ChevronLeft, Cloud, Download, RefreshCw, Upload } from 'lucide-react';
+import { ChevronLeft, Cloud, Download, Heart, RefreshCw, Upload } from 'lucide-react';
 import React, { useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { calculateBasalTargets, formatNumberID } from '../lib/basal';
@@ -244,6 +244,40 @@ export function SettingsScreen() {
               </button>
               <input ref={importRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={handleImport} />
             </div>
+          </div>
+        </div>
+
+        {/* Kredit & Dukungan */}
+        <div
+          className="card"
+          style={{
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 4,
+            background: 'rgba(19, 26, 34, 0.72)',
+          }}
+        >
+          <div className="row" style={{ gap: 7 }}>
+            <div className="logo-badge" style={{ width: 22, height: 22, fontSize: 9.5, borderRadius: 7 }}>1%</div>
+            <span style={{ fontSize: 13, fontWeight: 800, letterSpacing: '-0.01em' }}>
+              SatuPersen <span style={{ fontWeight: 500, color: 'var(--text-secondary)' }}>by mas eM</span>
+            </span>
+          </div>
+          <div className="muted">1% lebih baik setiap hari • Offline-first & Privat</div>
+          <a
+            href="https://sociabuzz.com/emredoooo/donate"
+            target="_blank"
+            rel="noreferrer"
+            className="btn btn-secondary btn-sm"
+            style={{ textDecoration: 'none', marginTop: 8, width: 'auto', padding: '7px 14px' }}
+          >
+            <Heart size={13} color="#F43F5E" />
+            <span>Dukung di Sociabuzz</span>
+          </a>
+          <div className="muted" style={{ fontSize: 10.5, marginTop: 2 }}>
+            sociabuzz.com/emredoooo/donate
           </div>
         </div>
       </div>

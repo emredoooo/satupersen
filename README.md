@@ -157,3 +157,10 @@ satupersen/
 
 - Proyek ini dibuat untuk kebutuhan personal hidup sehat dan bebas dipakai / di-fork untuk belajar maupun pemakaian pribadi.
 - Jangan pernah commit file backup pribadimu (`*.json`) atau API Key ke repository publik.
+
+---
+
+## Tentang & Dukungan
+
+- **SatuPersen by mas eM**
+- Dukungan: [https://sociabuzz.com/emredoooo/donate](https://sociabuzz.com/emredoooo/donate)
