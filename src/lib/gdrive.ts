@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
-import type { AppState } from '../types/app';
+import type { AppState, ChatMessage } from '../types/app';
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email';
 const SYNC_FILE_NAME = 'satu-persen-sync.json';
@@ -140,7 +140,7 @@ export async function pushStateToDrive(
   const payload = JSON.stringify({
     ...state,
     // Keep Drive sync compact by omitting large base64 photos
-    chatMessages: state.chatMessages.slice(-80).map(({ imageDataUrl, ...rest }) => rest),
+    chatMessages: state.chatMessages.slice(-120).map(({ imageDataUrl, ...rest }) => rest),
   });
 
   const metadata = fileId
@@ -200,8 +200,38 @@ function mergeById<T extends { id: string; createdAt?: number }>(a: T[], b: T[])
   return [...map.values()].sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
 }
 
+function mergeChatMessages(localMsgs: ChatMessage[], remoteMsgs: ChatMessage[]): ChatMessage[] {
+  const map = new Map<string, ChatMessage>();
+  for (const msg of [...localMsgs, ...remoteMsgs]) {
+    const prev = map.get(msg.id);
+    if (!prev) {
+      map.set(msg.id, msg);
+    } else {
+      map.set(msg.id, {
+        ...prev,
+        ...msg,
+        imageDataUrl: prev.imageDataUrl || msg.imageDataUrl,
+      });
+    }
+  }
+
+  let welcomeKept = false;
+  const deduped = [...map.values()]
+    .sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+    .filter((m) => {
+      if (m.role === 'assistant' && m.text.startsWith('Halo bro! Aku Coach Satu Persen.')) {
+        if (welcomeKept) return false;
+        welcomeKept = true;
+      }
+      return true;
+    });
+
+  return deduped.slice(-120);
+}
+
 export function mergeStates(localState: AppState, remoteState: AppState): AppState {
-  const newer = (remoteState.updatedAt || 0) > (localState.updatedAt || 0) ? remoteState : localState;
+  const remoteIsNewer = (remoteState.updatedAt || 0) > (localState.updatedAt || 0);
+  const newer = remoteIsNewer ? remoteState : localState;
   const mergedWater: Record<string, number> = { ...localState.waterByDate };
   for (const [date, val] of Object.entries(remoteState.waterByDate || {})) {
     mergedWater[date] = Math.max(mergedWater[date] || 0, val || 0);
@@ -210,6 +240,13 @@ export function mergeStates(localState: AppState, remoteState: AppState): AppSta
   for (const [date, arr] of Object.entries(remoteState.checkedExercises || {})) {
     mergedChecks[date] = [...new Set([...(mergedChecks[date] || []), ...arr])];
   }
+  const mergedOverrides = remoteIsNewer
+    ? { ...localState.workoutOverrides, ...remoteState.workoutOverrides }
+    : { ...remoteState.workoutOverrides, ...localState.workoutOverrides };
+
+  const localRevAt = localState.weeklyReview?.generatedAt || 0;
+  const remoteRevAt = remoteState.weeklyReview?.generatedAt || 0;
+  const mergedReview = remoteRevAt >= localRevAt ? remoteState.weeklyReview : localState.weeklyReview;
 
   return {
     ...newer,
@@ -226,6 +263,9 @@ export function mergeStates(localState: AppState, remoteState: AppState): AppSta
     },
     waterByDate: mergedWater,
     checkedExercises: mergedChecks,
+    workoutOverrides: mergedOverrides,
+    weeklyReview: mergedReview,
+    chatMessages: mergeChatMessages(localState.chatMessages || [], remoteState.chatMessages || []),
     foodLogs: mergeById(localState.foodLogs, remoteState.foodLogs),
     workoutLogs: mergeById(localState.workoutLogs, remoteState.workoutLogs),
     sleepLogs: mergeById(localState.sleepLogs, remoteState.sleepLogs),

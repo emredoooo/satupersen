@@ -92,8 +92,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!loaded) return;
     saveAppState(state);
 
-    // Debounced auto-push to Google Drive when signed in & enabled
-    if (state.gdrive.autoSync && state.gdrive.clientId && getCachedGoogleToken()) {
+    // Debounced auto-push to Google Drive when signed in & enabled (works on both Android Native & Web)
+    if (state.gdrive.autoSync && getCachedGoogleToken()) {
       if (pushTimer.current) window.clearTimeout(pushTimer.current);
       pushTimer.current = window.setTimeout(async () => {
         const token = getCachedGoogleToken();
@@ -138,12 +138,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [mutate]
   );
 
-  const updateGDrive = useCallback(
-    (patch: Partial<GDriveConfig>) => {
-      mutate((prev) => ({ ...prev, gdrive: { ...prev.gdrive, ...patch } }));
-    },
-    [mutate]
-  );
+  const updateGDrive = useCallback((patch: Partial<GDriveConfig>) => {
+    setState((prev) => ({ ...prev, gdrive: { ...prev.gdrive, ...patch } }));
+  }, []);
 
   const updateReminders = useCallback(
     (items: ReminderItem[]) => {
