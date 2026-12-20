@@ -1,0 +1,252 @@
+import { ChevronLeft, Cloud, Download, RefreshCw, Upload } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { useApp } from '../context/AppContext';
+import { calculateBasalTargets, formatNumberID } from '../lib/basal';
+import { scheduleLocalReminders } from '../lib/notifications';
+import { exportBackupJson, parseAndValidateBackup } from '../lib/storage';
+import type { CoachTone } from '../types/app';
+
+export function SettingsScreen() {
+  const {
+    state,
+    setScreen,
+    updateAi,
+    updateGDrive,
+    updateReminders,
+    replaceAllState,
+    signInAndSyncGoogleDrive,
+    syncNowGoogleDrive,
+    syncing,
+    showToast,
+  } = useApp();
+
+  const [clientId, setClientId] = useState(state.gdrive.clientId);
+  const importRef = useRef<HTMLInputElement>(null);
+  const targets = calculateBasalTargets(state.profile);
+
+  const handleToggleReminder = (id: string) => {
+    const next = state.reminders.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r));
+    updateReminders(next);
+  };
+
+  const handleTimeChange = (id: string, time: string) => {
+    const next = state.reminders.map((r) => (r.id === id ? { ...r, time } : r));
+    updateReminders(next);
+  };
+
+  const handleApplyReminders = async () => {
+    const res = await scheduleLocalReminders(state.reminders);
+    showToast(res.message);
+  };
+
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const restored = parseAndValidateBackup(text);
+      replaceAllState(restored);
+      showToast('Backup berhasil dipulihkan!');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'File backup gagal dibaca.');
+    }
+    e.target.value = '';
+  };
+
+  const handleGoogleLogin = async () => {
+    updateGDrive({ clientId: clientId.trim() });
+    try {
+      await signInAndSyncGoogleDrive(true);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Login Google gagal.');
+    }
+  };
+
+  const handleSyncNow = async () => {
+    try {
+      await syncNowGoogleDrive();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Sync Drive gagal.');
+    }
+  };
+
+  const maskedKey = state.ai.apiKey
+    ? `${state.ai.apiKey.slice(0, 6)}••••••••••${state.ai.apiKey.slice(-4)}`
+    : 'Belum diatur';
+
+  return (
+    <>
+      <header className="app-header">
+        <div className="row" style={{ gap: 9 }}>
+          <button className="icon-btn" onClick={() => setScreen('home')} aria-label="Kembali">
+            <ChevronLeft size={18} />
+          </button>
+          <h1 className="h1" style={{ fontSize: 19 }}>Pengaturan</h1>
+        </div>
+        <span className="badge badge-emerald">Lokal v1.0</span>
+      </header>
+
+      <div className="screen-scroll" style={{ paddingTop: 2 }}>
+        {/* Profil Basal */}
+        <div className="card">
+          <div className="between">
+            <div>
+              <div className="h2">Profil & Target Basal</div>
+              <div className="subtext" style={{ fontSize: 11.8, marginTop: 2 }}>
+                {state.profile.gender === 'male' ? 'Pria' : 'Wanita'} • {state.profile.age} thn • {state.profile.heightCm} cm • {state.profile.weightKg} kg
+              </div>
+              <div className="muted" style={{ marginTop: 2 }}>
+                BMR {formatNumberID(targets.bmr)} • Target {formatNumberID(targets.calorieTarget)} kkal • P {targets.proteinG}g
+              </div>
+            </div>
+            <button className="btn btn-secondary btn-sm" style={{ width: 'auto' }} onClick={() => setScreen('onboarding')}>
+              Ubah
+            </button>
+          </div>
+        </div>
+
+        {/* Gemini BYOK */}
+        <div className="card">
+          <div className="between" style={{ marginBottom: 4 }}>
+            <span className="h2">Otak Gemini AI (BYOK)</span>
+            <span className={`badge ${state.ai.apiKey ? 'badge-emerald' : 'badge-amber'}`}>
+              {state.ai.apiKey ? 'Aktif' : 'Kosong'}
+            </span>
+          </div>
+          <div className="muted">{maskedKey} • {state.ai.model}</div>
+          <div className="grid-2" style={{ marginTop: 10 }}>
+            <button className="btn btn-secondary btn-sm" onClick={() => setScreen('setup-ai')}>
+              Ganti API Key
+            </button>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => {
+                navigator.clipboard?.writeText('Setiap pengguna Satu Persen memakai Gemini API Key gratis miliknya sendiri di aistudio.google.com/apikey. Data 100% terpisah & privat.');
+                showToast('Info panduan untuk teman disalin!');
+              }}
+            >
+              Info Share Teman
+            </button>
+          </div>
+        </div>
+
+        {/* Gaya Coach */}
+        <div className="card">
+          <div className="h2" style={{ marginBottom: 8 }}>Gaya Komunikasi Coach AI</div>
+          <div className="seg-control">
+            {(['Santai', 'Suportif & Tegas', 'Tegas'] as CoachTone[]).map((tone) => (
+              <button
+                key={tone}
+                className={`seg-btn ${state.ai.tone === tone ? 'active' : ''}`}
+                onClick={() => {
+                  updateAi({ tone });
+                  showToast(`Gaya Coach diubah: ${tone}`);
+                }}
+              >
+                {tone}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Pengingat Lokal */}
+        <div className="card">
+          <div className="between" style={{ marginBottom: 8 }}>
+            <span className="h2">Pengingat Lokal</span>
+            <span className="muted">Tanpa Server</span>
+          </div>
+          {state.reminders.map((r) => (
+            <div className="reminder-row" key={r.id}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 12.2, fontWeight: 700 }}>{r.label}</div>
+                <div className="muted">{r.description}</div>
+              </div>
+              <input
+                type="time"
+                value={r.time}
+                onChange={(e) => handleTimeChange(r.id, e.target.value)}
+                style={{
+                  background: 'var(--bg-surface-alt)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 8,
+                  padding: '4px 6px',
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                }}
+              />
+              <button className={`toggle ${r.enabled ? 'on' : ''}`} onClick={() => handleToggleReminder(r.id)} />
+            </div>
+          ))}
+          <button className="btn btn-secondary btn-sm" style={{ marginTop: 10 }} onClick={handleApplyReminders}>
+            Terapkan Jadwal Notifikasi
+          </button>
+        </div>
+
+        {/* Google Drive Auto-Sync & Backup */}
+        <div className="card card-emerald" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+          <div className="between">
+            <div className="row" style={{ gap: 7 }}>
+              <Cloud size={16} color="#22C55E" />
+              <span className="h2">Auto-Sync Google Drive</span>
+            </div>
+            <span className={`badge ${state.gdrive.userEmail ? 'badge-emerald' : 'badge-sky'}`}>
+              {state.gdrive.userEmail ? 'Terhubung' : 'Opsional'}
+            </span>
+          </div>
+
+          <p className="muted" style={{ color: 'var(--text-secondary)' }}>
+            Login dengan akun Google yang sama di HP & Laptop agar backup otomatis tersinkron lewat folder pribadi <code>appDataFolder</code>.
+          </p>
+
+          <div>
+            <label className="input-label" htmlFor="gClientId">Google OAuth Client ID</label>
+            <input
+              id="gClientId"
+              className="input-box"
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+              onBlur={() => updateGDrive({ clientId: clientId.trim() })}
+              placeholder="xxxx.apps.googleusercontent.com"
+              style={{ fontSize: 11.5 }}
+            />
+          </div>
+
+          {state.gdrive.userEmail && (
+            <div className="muted" style={{ color: 'var(--emerald)' }}>
+              Akun: {state.gdrive.userEmail}
+              {state.gdrive.lastSyncedAt ? ` • Terakhir: ${new Date(state.gdrive.lastSyncedAt).toLocaleTimeString('id-ID')}` : ''}
+            </div>
+          )}
+
+          <div className="grid-2">
+            <button className="btn btn-primary btn-sm" onClick={handleGoogleLogin} disabled={syncing}>
+              {syncing ? 'Memproses...' : 'Login Google'}
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={handleSyncNow} disabled={syncing}>
+              <RefreshCw size={14} /> Sync Sekarang
+            </button>
+          </div>
+
+          <div style={{ paddingTop: 6, borderTop: '1px solid rgba(34,197,94,0.2)' }}>
+            <div className="muted" style={{ marginBottom: 7 }}>Cadangan file manual (tanpa login Google):</div>
+            <div className="grid-2">
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  exportBackupJson(state);
+                  showToast('File backup .json diunduh!');
+                }}
+              >
+                <Download size={14} /> Export .json
+              </button>
+              <button className="btn btn-secondary btn-sm" onClick={() => importRef.current?.click()}>
+                <Upload size={14} /> Import .json
+              </button>
+              <input ref={importRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={handleImport} />
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

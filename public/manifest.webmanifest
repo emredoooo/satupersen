@@ -1,0 +1,19 @@
+{
+  "name": "Satu Persen — Hidup Sehat + AI Coach",
+  "short_name": "Satu Persen",
+  "description": "Aplikasi personal hidup sehat offline-first dengan Gemini AI Coach (BYOK) dan Auto-Sync Google Drive.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B0F14",
+  "theme_color": "#0B0F14",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
