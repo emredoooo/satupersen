@@ -102,8 +102,15 @@ Gunakan langkah ini agar data di HP Android dan Laptop selalu sama otomatis sela
    - **Authorized redirect URIs:** biarkan kosong.
    - Klik **Create**.
 7. **Salin `Client ID`-nya saja** (berakhiran `.apps.googleusercontent.com`). **`Client Secret` tidak perlu dipakai** karena aplikasi berjalan lokal tanpa server.
-8. Di aplikasi **Satu Persen** → **Pengaturan → Auto-Sync Google Drive**:
-   - Tempel **Client ID** ke kolom **`Google OAuth Client ID`**.
+8. **Untuk APK Android (Login Native di dalam HP tanpa buka Chrome):**
+   - Di menu **Clients** yang sama, klik **`+ Create client`** lagi.
+   - **Application type:** `Android`
+   - **Name:** `Satu Persen Android`
+   - **Package name:** `id.satupersen.app`
+   - **SHA-1 certificate fingerprint:** `11:CE:A1:C3:01:EC:41:EB:36:23:42:DF:A1:9A:97:4A:41:C2:CB:C1` *(sesuai `android/app/debug.keystore` di repo ini)*
+   - Klik **Create**. *(Di HP tidak perlu menempel Client ID lagi — cukup klik **Login Google** dan pilih akun langsung dari HP!)*
+9. Di aplikasi **Satu Persen** (versi Laptop/Web) → **Pengaturan → Auto-Sync Google Drive**:
+   - Tempel **Web Client ID** ke kolom **`Google OAuth Client ID (Web)`**.
    - Klik **Login Google** → pilih akunmu → izinkan akses. *(Jika muncul peringatan *"Google hasn't verified this app"*, klik **Advanced → Go to Satu Persen (unsafe)** — ini wajar selama status aplikasi masih mode Testing pribadi.)*
 
 > **Alternatif tanpa setup Google Cloud:** Kamu tetap bisa memindahkan data antar perangkat kapan saja lewat tombol **Export `.json`** dan **Import `.json`** di halaman Pengaturan.

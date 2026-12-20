@@ -58,7 +58,12 @@ Supaya datamu di HP Android & Laptop **selalu sama otomatis asal login akun Goog
    - **Authorized redirect URIs:** biarkan kosong.
    - Klik **Create**.
 7. Salin **`Client ID`-nya saja** (`xxxx.apps.googleusercontent.com` — **Client Secret tidak perlu**).
-8. Tempel di **Pengaturan → Auto-Sync Google Drive → Google OAuth Client ID** lalu klik **Login Google**. *(Kalau muncul peringatan "Google hasn't verified this app", klik **Advanced → Go to Satu Persen (unsafe)** — wajar untuk mode Testing pribadi.)*
+8. **Untuk APK Android (login native tanpa buka Chrome):**
+   - Di menu **Clients**, klik **`+ Create client`** lagi → pilih **Android**.
+   - **Package name:** `id.satupersen.app`
+   - **SHA-1 fingerprint:** `11:CE:A1:C3:01:EC:41:EB:36:23:42:DF:A1:9A:97:4A:41:C2:CB:C1`
+   - Klik **Create**. (Di HP nanti tinggal klik **Login Google** dan pilih akun langsung dari daftar akun HP.)
+9. Di versi Laptop, tempel **Web Client ID** di **Pengaturan → Auto-Sync Google Drive → Google OAuth Client ID (Web)** lalu klik **Login Google**. *(Kalau muncul peringatan "Google hasn't verified this app", klik **Advanced → Go to Satu Persen (unsafe)** — wajar untuk mode Testing pribadi.)*
 
 *(Cadangan tanpa login Google: kamu selalu bisa pakai tombol **Export .json** dan **Import .json** di Pengaturan.)*
 

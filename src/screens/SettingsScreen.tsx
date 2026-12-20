@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { ChevronLeft, Cloud, Download, Heart, RefreshCw, Upload } from 'lucide-react';
 import React, { useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
@@ -23,6 +24,7 @@ export function SettingsScreen() {
   const [clientId, setClientId] = useState(state.gdrive.clientId);
   const importRef = useRef<HTMLInputElement>(null);
   const targets = calculateBasalTargets(state.profile);
+  const isNative = Capacitor.isNativePlatform();
 
   const handleToggleReminder = (id: string) => {
     const next = state.reminders.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r));
@@ -190,26 +192,30 @@ export function SettingsScreen() {
               <span className="h2">Auto-Sync Google Drive</span>
             </div>
             <span className={`badge ${state.gdrive.userEmail ? 'badge-emerald' : 'badge-sky'}`}>
-              {state.gdrive.userEmail ? 'Terhubung' : 'Opsional'}
+              {state.gdrive.userEmail ? 'Terhubung' : isNative ? 'Native Android' : 'Opsional'}
             </span>
           </div>
 
           <p className="muted" style={{ color: 'var(--text-secondary)' }}>
-            Login dengan akun Google yang sama di HP & Laptop agar backup otomatis tersinkron lewat folder pribadi <code>appDataFolder</code>.
+            {isNative
+              ? 'Klik Login Google untuk memilih akun Google langsung dari HP ini (tanpa membuka Chrome) agar data tersinkron lewat appDataFolder pribadi.'
+              : 'Login dengan akun Google yang sama di HP & Laptop agar backup otomatis tersinkron lewat folder pribadi appDataFolder.'}
           </p>
 
-          <div>
-            <label className="input-label" htmlFor="gClientId">Google OAuth Client ID</label>
-            <input
-              id="gClientId"
-              className="input-box"
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              onBlur={() => updateGDrive({ clientId: clientId.trim() })}
-              placeholder="xxxx.apps.googleusercontent.com"
-              style={{ fontSize: 11.5 }}
-            />
-          </div>
+          {!isNative && (
+            <div>
+              <label className="input-label" htmlFor="gClientId">Google OAuth Client ID (Web)</label>
+              <input
+                id="gClientId"
+                className="input-box"
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+                onBlur={() => updateGDrive({ clientId: clientId.trim() })}
+                placeholder="xxxx.apps.googleusercontent.com"
+                style={{ fontSize: 11.5 }}
+              />
+            </div>
+          )}
 
           {state.gdrive.userEmail && (
             <div className="muted" style={{ color: 'var(--emerald)' }}>

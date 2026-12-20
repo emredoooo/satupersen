@@ -1,7 +1,15 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { AppState } from '../types/app';
 
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email';
 const SYNC_FILE_NAME = 'satu-persen-sync.json';
+
+interface GoogleDriveAuthNativePlugin {
+  signIn(): Promise<{ accessToken: string; email?: string }>;
+  clearToken(): Promise<void>;
+}
+
+const GoogleDriveAuth = registerPlugin<GoogleDriveAuthNativePlugin>('GoogleDriveAuth');
 
 declare global {
   interface Window {
@@ -50,12 +58,26 @@ export function getCachedGoogleToken(): string | null {
 export function clearGoogleToken(): void {
   cachedToken = null;
   cachedTokenExpiresAt = 0;
+  if (Capacitor.isNativePlatform()) {
+    GoogleDriveAuth.clearToken().catch(() => {});
+  }
 }
 
 export async function requestGoogleAccessToken(
   clientId: string,
   interactive = true
 ): Promise<{ token: string; email?: string }> {
+  // Android Native: in-app Google Account Picker + AuthorizationClient (no Chrome redirect)
+  if (Capacitor.isNativePlatform()) {
+    const res = await GoogleDriveAuth.signIn();
+    if (!res?.accessToken) {
+      throw new Error('Token akses Google Drive tidak diterima.');
+    }
+    cachedToken = res.accessToken;
+    cachedTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+    return { token: res.accessToken, email: res.email };
+  }
+
   const cleanId = clientId.trim();
   if (!cleanId) {
     throw new Error('OAuth Client ID Google Cloud belum diisi di Pengaturan.');
@@ -76,7 +98,7 @@ export async function requestGoogleAccessToken(
         resolve(res.access_token);
       },
     });
-    client.requestAccessToken({ prompt: interactive ? 'consent' : '' });
+    client.requestAccessToken({ prompt: interactive ? 'select_account consent' : '' });
   });
 
   cachedToken = token;
