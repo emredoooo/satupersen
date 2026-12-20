@@ -121,3 +121,40 @@ export function bedTimeToMinutesFrom18(bedTime: string): number {
 export function makeId(prefix = 'id'): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
+
+export function formatTimestampHHMM(ts: number): string {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+export function getDateISOFromTimestamp(ts: number): string {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function formatChatDayLabel(iso: string): string {
+  const today = getTodayISO();
+  if (iso === today) return 'Hari Ini';
+  const yDate = new Date();
+  yDate.setHours(12, 0, 0, 0);
+  yDate.setDate(yDate.getDate() - 1);
+  const yesterday = getDateISOFromTimestamp(yDate.getTime());
+  if (iso === yesterday) return 'Kemarin';
+  const d = new Date(iso + 'T12:00:00');
+  return `${HARI_FULL[d.getDay()]}, ${d.getDate()} ${BULAN[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+export function formatDurationSince(ts: number): string {
+  const diffMs = Math.max(0, Date.now() - ts);
+  const totalMin = Math.floor(diffMs / 60000);
+  if (totalMin < 1) return 'Baru saja';
+  const days = Math.floor(totalMin / (60 * 24));
+  const hours = Math.floor((totalMin % (60 * 24)) / 60);
+  const mins = totalMin % 60;
+  if (days > 0) return `${days}h ${hours}j`;
+  if (hours > 0) return `${hours}j ${mins}m`;
+  return `${mins} mnt`;
+}

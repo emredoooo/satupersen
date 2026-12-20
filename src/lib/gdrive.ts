@@ -6,6 +6,7 @@ const SYNC_FILE_NAME = 'satu-persen-sync.json';
 
 interface GoogleDriveAuthNativePlugin {
   signIn(): Promise<{ accessToken: string; email?: string }>;
+  getTokenSilent(opts: { email: string; allowPrompt?: boolean }): Promise<{ accessToken: string; email?: string }>;
   clearToken(): Promise<void>;
 }
 
@@ -20,7 +21,7 @@ declare global {
             client_id: string;
             scope: string;
             callback: (res: { access_token?: string; error?: string }) => void;
-          }) => { requestAccessToken: (opts?: { prompt?: string }) => void };
+          }) => { requestAccessToken: (opts?: { prompt?: string; hint?: string }) => void };
         };
       };
     };
@@ -63,12 +64,54 @@ export function clearGoogleToken(): void {
   }
 }
 
-export async function requestGoogleAccessToken(
-  clientId: string,
-  interactive = true
-): Promise<{ token: string; email?: string }> {
-  // Android Native: in-app Google Account Picker + AuthorizationClient (no Chrome redirect)
+async function fetchGoogleEmail(token: string): Promise<string | undefined> {
+  try {
+    const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (profileRes.ok) {
+      const info = await profileRes.json();
+      return info.email;
+    }
+  } catch {
+    // optional
+  }
+  return undefined;
+}
+
+export async function getValidGoogleToken(opts: {
+  clientId: string;
+  savedEmail?: string;
+  interactive: boolean;
+  forceAccountPicker?: boolean;
+}): Promise<{ token: string; email?: string }> {
+  const { clientId, savedEmail, interactive, forceAccountPicker = false } = opts;
+
+  if (!forceAccountPicker) {
+    const cached = getCachedGoogleToken();
+    if (cached) {
+      return { token: cached, email: savedEmail };
+    }
+  }
+
+  // Android Native: try silent token refresh using saved email first (no AccountPicker popup!)
   if (Capacitor.isNativePlatform()) {
+    if (!forceAccountPicker && savedEmail) {
+      try {
+        const silent = await GoogleDriveAuth.getTokenSilent({ email: savedEmail, allowPrompt: interactive });
+        if (silent?.accessToken) {
+          cachedToken = silent.accessToken;
+          cachedTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+          return { token: silent.accessToken, email: silent.email || savedEmail };
+        }
+      } catch (err) {
+        if (!interactive) throw err;
+        // fall through to account picker only if interactive failed silently
+      }
+    }
+    if (!interactive) {
+      throw new Error('Belum login Google di perangkat ini.');
+    }
     const res = await GoogleDriveAuth.signIn();
     if (!res?.accessToken) {
       throw new Error('Token akses Google Drive tidak diterima.');
@@ -78,6 +121,7 @@ export async function requestGoogleAccessToken(
     return { token: res.accessToken, email: res.email };
   }
 
+  // Web / Laptop GIS
   const cleanId = clientId.trim();
   if (!cleanId) {
     throw new Error('OAuth Client ID Google Cloud belum diisi di Pengaturan.');
@@ -86,38 +130,66 @@ export async function requestGoogleAccessToken(
   const oauth2 = window.google?.accounts?.oauth2;
   if (!oauth2) throw new Error('Google Identity Services tidak tersedia.');
 
-  const token = await new Promise<string>((resolve, reject) => {
-    const client = oauth2.initTokenClient({
-      client_id: cleanId,
-      scope: DRIVE_SCOPE,
-      callback: (res) => {
-        if (res.error || !res.access_token) {
-          reject(new Error(res.error || 'Login Google dibatalkan.'));
-          return;
+  const requestToken = (prompt: string, hint?: string, timeoutMs = 15000) =>
+    new Promise<string>((resolve, reject) => {
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error('Waktu tunggu otorisasi Google habis.'));
         }
-        resolve(res.access_token);
-      },
+      }, timeoutMs);
+      const client = oauth2.initTokenClient({
+        client_id: cleanId,
+        scope: DRIVE_SCOPE,
+        callback: (res) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          if (res.error || !res.access_token) {
+            reject(new Error(res.error || 'Login Google dibatalkan.'));
+            return;
+          }
+          resolve(res.access_token);
+        },
+      });
+      client.requestAccessToken({ prompt, hint });
     });
-    client.requestAccessToken({ prompt: interactive ? 'select_account consent' : '' });
-  });
 
-  cachedToken = token;
-  cachedTokenExpiresAt = Date.now() + 50 * 60 * 1000;
-
-  let email: string | undefined;
-  try {
-    const profileRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (profileRes.ok) {
-      const info = await profileRes.json();
-      email = info.email;
+  // Try silent refresh on Web first when we already know the user's email
+  if (!forceAccountPicker && savedEmail) {
+    try {
+      const silentToken = await requestToken('', savedEmail, 8000);
+      cachedToken = silentToken;
+      cachedTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+      return { token: silentToken, email: savedEmail };
+    } catch {
+      if (!interactive) {
+        throw new Error('Sesi Google web habis, klik Sync Sekarang untuk refresh.');
+      }
     }
-  } catch {
-    // optional
   }
 
+  if (!interactive) {
+    throw new Error('Belum login Google.');
+  }
+
+  const token = await requestToken(
+    forceAccountPicker ? 'select_account consent' : 'select_account',
+    forceAccountPicker ? undefined : savedEmail,
+    60000
+  );
+  cachedToken = token;
+  cachedTokenExpiresAt = Date.now() + 50 * 60 * 1000;
+  const email = (await fetchGoogleEmail(token)) || savedEmail;
   return { token, email };
+}
+
+export async function requestGoogleAccessToken(
+  clientId: string,
+  interactive = true
+): Promise<{ token: string; email?: string }> {
+  return getValidGoogleToken({ clientId, interactive, forceAccountPicker: true });
 }
 
 export async function findSyncFile(token: string): Promise<string | null> {
@@ -229,9 +301,44 @@ function mergeChatMessages(localMsgs: ChatMessage[], remoteMsgs: ChatMessage[]):
   return deduped.slice(-120);
 }
 
-export function mergeStates(localState: AppState, remoteState: AppState): AppState {
+export function mergeStates(
+  localState: AppState,
+  remoteState: AppState
+): { merged: AppState; addedFromRemote: number } {
+  const localFoodIds = new Set((localState.foodLogs || []).map((x) => x.id));
+  const localWorkoutIds = new Set((localState.workoutLogs || []).map((x) => x.id));
+  const localSleepIds = new Set((localState.sleepLogs || []).map((x) => x.id));
+  const localWeightIds = new Set((localState.weightLogs || []).map((x) => x.id));
+  const localNicIds = new Set((localState.nicotineLogs || []).map((x) => x.id));
+  const localChatIds = new Set((localState.chatMessages || []).map((x) => x.id));
+
+  const countNew = <T extends { id: string }>(remoteArr: T[] | undefined, localSet: Set<string>) =>
+    (remoteArr || []).filter((x) => !localSet.has(x.id)).length;
+
+  const addedFromRemote =
+    countNew(remoteState.foodLogs, localFoodIds) +
+    countNew(remoteState.workoutLogs, localWorkoutIds) +
+    countNew(remoteState.sleepLogs, localSleepIds) +
+    countNew(remoteState.weightLogs, localWeightIds) +
+    countNew(remoteState.nicotineLogs, localNicIds) +
+    countNew(remoteState.chatMessages, localChatIds);
+
   const remoteIsNewer = (remoteState.updatedAt || 0) > (localState.updatedAt || 0);
-  const newer = remoteIsNewer ? remoteState : localState;
+  const pickSection = <K extends 'profile' | 'habitConfig' | 'reminders' | 'activePhase' | 'ai'>(key: K) => {
+    const lTs = localState.sectionUpdatedAt?.[key] ?? localState.updatedAt ?? 0;
+    const rTs = remoteState.sectionUpdatedAt?.[key] ?? remoteState.updatedAt ?? 0;
+    return {
+      useRemote: rTs > lTs,
+      ts: Math.max(lTs, rTs),
+    };
+  };
+
+  const pPick = pickSection('profile');
+  const hPick = pickSection('habitConfig');
+  const rPick = pickSection('reminders');
+  const phPick = pickSection('activePhase');
+  const aiPick = pickSection('ai');
+
   const mergedWater: Record<string, number> = { ...localState.waterByDate };
   for (const [date, val] of Object.entries(remoteState.waterByDate || {})) {
     mergedWater[date] = Math.max(mergedWater[date] || 0, val || 0);
@@ -248,17 +355,48 @@ export function mergeStates(localState: AppState, remoteState: AppState): AppSta
   const remoteRevAt = remoteState.weeklyReview?.generatedAt || 0;
   const mergedReview = remoteRevAt >= localRevAt ? remoteState.weeklyReview : localState.weeklyReview;
 
-  return {
-    ...newer,
-    // Keep local API key if remote didn't carry one
-    ai: {
-      ...newer.ai,
-      apiKey: localState.ai.apiKey || remoteState.ai.apiKey,
+  const mergedWeights = mergeById(localState.weightLogs || [], remoteState.weightLogs || []);
+  const latestWeightEntry = mergedWeights
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0))
+    .slice(-1)[0];
+
+  const baseProfile = pPick.useRemote ? remoteState.profile : localState.profile;
+  const mergedProfile = {
+    ...localState.profile,
+    ...baseProfile,
+    weightKg: latestWeightEntry ? latestWeightEntry.weightKg : baseProfile.weightKg,
+  };
+
+  const baseAi = aiPick.useRemote ? remoteState.ai : localState.ai;
+  const mergedAi = {
+    ...localState.ai,
+    ...baseAi,
+    apiKey: localState.ai.apiKey || remoteState.ai.apiKey,
+  };
+
+  const merged: AppState = {
+    ...(remoteIsNewer ? remoteState : localState),
+    onboardingDone: localState.onboardingDone || remoteState.onboardingDone,
+    profile: mergedProfile,
+    habitConfig: hPick.useRemote
+      ? { ...localState.habitConfig, ...(remoteState.habitConfig || {}) }
+      : { ...(remoteState.habitConfig || {}), ...localState.habitConfig },
+    reminders: rPick.useRemote ? remoteState.reminders || localState.reminders : localState.reminders,
+    activePhase: phPick.useRemote ? remoteState.activePhase || localState.activePhase : localState.activePhase,
+    ai: mergedAi,
+    sectionUpdatedAt: {
+      profile: pPick.ts,
+      habitConfig: hPick.ts,
+      reminders: rPick.ts,
+      activePhase: phPick.ts,
+      ai: aiPick.ts,
     },
     gdrive: {
       ...localState.gdrive,
-      ...newer.gdrive,
       clientId: localState.gdrive.clientId || remoteState.gdrive.clientId,
+      syncScheduleTime: localState.gdrive.syncScheduleTime || remoteState.gdrive.syncScheduleTime || '02:00',
+      driveFileId: localState.gdrive.driveFileId || remoteState.gdrive.driveFileId,
       lastSyncedAt: Date.now(),
     },
     waterByDate: mergedWater,
@@ -266,10 +404,13 @@ export function mergeStates(localState: AppState, remoteState: AppState): AppSta
     workoutOverrides: mergedOverrides,
     weeklyReview: mergedReview,
     chatMessages: mergeChatMessages(localState.chatMessages || [], remoteState.chatMessages || []),
-    foodLogs: mergeById(localState.foodLogs, remoteState.foodLogs),
-    workoutLogs: mergeById(localState.workoutLogs, remoteState.workoutLogs),
-    sleepLogs: mergeById(localState.sleepLogs, remoteState.sleepLogs),
-    weightLogs: mergeById(localState.weightLogs, remoteState.weightLogs),
+    foodLogs: mergeById(localState.foodLogs || [], remoteState.foodLogs || []),
+    workoutLogs: mergeById(localState.workoutLogs || [], remoteState.workoutLogs || []),
+    sleepLogs: mergeById(localState.sleepLogs || [], remoteState.sleepLogs || []),
+    weightLogs: mergedWeights,
+    nicotineLogs: mergeById(localState.nicotineLogs || [], remoteState.nicotineLogs || []),
     updatedAt: Math.max(localState.updatedAt || 0, remoteState.updatedAt || 0),
   };
+
+  return { merged, addedFromRemote };
 }

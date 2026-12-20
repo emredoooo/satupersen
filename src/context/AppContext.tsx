@@ -6,11 +6,10 @@ import {
   makeId,
 } from '../lib/basal';
 import {
-  getCachedGoogleToken,
+  getValidGoogleToken,
   mergeStates,
   pullStateFromDrive,
   pushStateToDrive,
-  requestGoogleAccessToken,
 } from '../lib/gdrive';
 import type { RawCoachAction } from '../lib/gemini';
 import { createDefaultState, loadAppState, saveAppState } from '../lib/storage';
@@ -21,6 +20,9 @@ import type {
   CoachActionRecord,
   FoodLog,
   GDriveConfig,
+  HabitQuitConfig,
+  NicotineLog,
+  NicotineType,
   ReminderItem,
   ScreenId,
   SleepLog,
@@ -52,6 +54,9 @@ interface AppContextValue {
   addSleepLog: (bedTime: string, wakeTime: string, date?: string) => SleepLog;
   deleteSleepLog: (id: string) => void;
   addWeightLog: (weightKg: number, date?: string) => void;
+  updateHabitConfig: (patch: Partial<HabitQuitConfig>) => void;
+  addNicotineLog: (type: NicotineType, count?: number, note?: string) => NicotineLog;
+  deleteNicotineLog: (id: string) => void;
   appendChatMessage: (msg: Omit<ChatMessage, 'id' | 'timestamp'>) => ChatMessage;
   applyCoachActions: (actions: RawCoachAction[]) => CoachActionRecord[];
   undoCoachAction: (record: CoachActionRecord) => void;
@@ -71,7 +76,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const toastTimer = useRef<number | null>(null);
-  const pushTimer = useRef<number | null>(null);
+  const stateRef = useRef(state);
+  const syncLockRef = useRef(false);
+
+  stateRef.current = state;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -87,30 +95,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
-  // Persist every change locally
+  // Persist every change locally (NEVER blind-push to Drive without PULL -> MERGE first!)
   useEffect(() => {
     if (!loaded) return;
     saveAppState(state);
-
-    // Debounced auto-push to Google Drive when signed in & enabled (works on both Android Native & Web)
-    if (state.gdrive.autoSync && getCachedGoogleToken()) {
-      if (pushTimer.current) window.clearTimeout(pushTimer.current);
-      pushTimer.current = window.setTimeout(async () => {
-        const token = getCachedGoogleToken();
-        if (!token) return;
-        try {
-          const id = await pushStateToDrive(token, state, state.gdrive.driveFileId);
-          if (id && id !== state.gdrive.driveFileId) {
-            setState((prev) => ({
-              ...prev,
-              gdrive: { ...prev.gdrive, driveFileId: id, lastSyncedAt: Date.now() },
-            }));
-          }
-        } catch {
-          // silent background retry on next change
-        }
-      }, 3500);
-    }
   }, [state, loaded]);
 
   const mutate = useCallback((updater: (prev: AppState) => AppState) => {
@@ -122,10 +110,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateProfile = useCallback(
     (patch: Partial<UserProfile>, markOnboarded = false) => {
+      const now = Date.now();
       mutate((prev) => ({
         ...prev,
         onboardingDone: markOnboarded ? true : prev.onboardingDone,
         profile: { ...prev.profile, ...patch },
+        sectionUpdatedAt: { ...(prev.sectionUpdatedAt || {}), profile: now },
       }));
     },
     [mutate]
@@ -133,7 +123,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateAi = useCallback(
     (patch: Partial<AiConfig>) => {
-      mutate((prev) => ({ ...prev, ai: { ...prev.ai, ...patch } }));
+      const now = Date.now();
+      mutate((prev) => ({
+        ...prev,
+        ai: { ...prev.ai, ...patch },
+        sectionUpdatedAt: { ...(prev.sectionUpdatedAt || {}), ai: now },
+      }));
     },
     [mutate]
   );
@@ -144,14 +139,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateReminders = useCallback(
     (items: ReminderItem[]) => {
-      mutate((prev) => ({ ...prev, reminders: items }));
+      const now = Date.now();
+      mutate((prev) => ({
+        ...prev,
+        reminders: items,
+        sectionUpdatedAt: { ...(prev.sectionUpdatedAt || {}), reminders: now },
+      }));
     },
     [mutate]
   );
 
   const setPhase = useCallback(
     (phase: 1 | 2 | 3) => {
-      mutate((prev) => ({ ...prev, activePhase: phase }));
+      const now = Date.now();
+      mutate((prev) => ({
+        ...prev,
+        activePhase: phase,
+        sectionUpdatedAt: { ...(prev.sectionUpdatedAt || {}), activePhase: now },
+      }));
     },
     [mutate]
   );
@@ -256,6 +261,48 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         weightLogs: [...prev.weightLogs.filter((w) => w.date !== date), created].sort((a, b) =>
           a.date.localeCompare(b.date)
         ),
+      }));
+    },
+    [mutate]
+  );
+
+  const updateHabitConfig = useCallback(
+    (patch: Partial<HabitQuitConfig>) => {
+      const now = Date.now();
+      mutate((prev) => ({
+        ...prev,
+        habitConfig: { ...prev.habitConfig, ...patch },
+        sectionUpdatedAt: { ...(prev.sectionUpdatedAt || {}), habitConfig: now },
+      }));
+    },
+    [mutate]
+  );
+
+  const addNicotineLog = useCallback(
+    (type: NicotineType, count = 1, note?: string): NicotineLog => {
+      const created: NicotineLog = {
+        id: makeId('nic'),
+        type,
+        date: getTodayISO(),
+        time: getNowTimeHHMM(),
+        count: Math.max(1, Math.round(count)),
+        note,
+        createdAt: Date.now(),
+      };
+      mutate((prev) => ({
+        ...prev,
+        nicotineLogs: [...(prev.nicotineLogs || []), created],
+      }));
+      return created;
+    },
+    [mutate]
+  );
+
+  const deleteNicotineLog = useCallback(
+    (id: string) => {
+      mutate((prev) => ({
+        ...prev,
+        nicotineLogs: (prev.nicotineLogs || []).filter((n) => n.id !== id),
       }));
     },
     [mutate]
@@ -374,11 +421,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             summaryMeta: act.subtitle || 'Cek tab Latihan',
             metricBadge: 'Aktif',
           });
+        } else if (act.type === 'log_nicotine' && act.nicotineType) {
+          const logged = addNicotineLog(act.nicotineType, act.count || 1, act.note);
+          const label =
+            act.nicotineType === 'cigarette'
+              ? 'Rokok Tercatat'
+              : act.nicotineType === 'vape_cartridge'
+              ? 'Ganti Cartridge Pod'
+              : 'Sesi Vape / Pod';
+          records.push({
+            id: makeId('act'),
+            kind: 'nicotine',
+            refId: logged.id,
+            summaryTitle: label,
+            summaryMeta: `Jam ${logged.time}${act.note ? ` • ${act.note}` : ''}`,
+            metricBadge: `+${logged.count}`,
+          });
         }
       }
       return records;
     },
-    [addFoodLog, addWorkoutLog, addSleepLog, addWater, addWeightLog, mutate]
+    [addFoodLog, addWorkoutLog, addSleepLog, addWater, addWeightLog, addNicotineLog, mutate]
   );
 
   const undoCoachAction = useCallback(
@@ -386,10 +449,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (record.kind === 'food' && record.refId) deleteFoodLog(record.refId);
       else if (record.kind === 'workout' && record.refId) deleteWorkoutLog(record.refId);
       else if (record.kind === 'sleep' && record.refId) deleteSleepLog(record.refId);
+      else if (record.kind === 'nicotine' && record.refId) deleteNicotineLog(record.refId);
       else if (record.kind === 'water' && record.amountMl) addWater(-record.amountMl, record.date);
       showToast('Catatan dibatalkan.');
     },
-    [deleteFoodLog, deleteWorkoutLog, deleteSleepLog, addWater, showToast]
+    [deleteFoodLog, deleteWorkoutLog, deleteSleepLog, deleteNicotineLog, addWater, showToast]
   );
 
   const setWeeklyReview = useCallback(
@@ -404,69 +468,121 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setScreen(next.onboardingDone ? 'home' : 'onboarding');
   }, []);
 
-  const syncNowGoogleDrive = useCallback(async () => {
-    const token = getCachedGoogleToken();
-    if (!token) {
-      throw new Error('Belum login Google. Klik Login & Hubungkan Drive dulu.');
-    }
-    setSyncing(true);
-    try {
-      const remote = await pullStateFromDrive(token, state.gdrive.driveFileId);
-      let nextState = state;
-      let fileId = state.gdrive.driveFileId;
-      if (remote) {
-        fileId = remote.fileId;
-        nextState = mergeStates(state, remote.state);
-      }
-      const pushedId = await pushStateToDrive(token, nextState, fileId);
-      const finalized: AppState = {
-        ...nextState,
-        gdrive: {
-          ...nextState.gdrive,
-          driveFileId: pushedId,
-          lastSyncedAt: Date.now(),
-        },
-      };
-      setState(finalized);
-      showToast('Sinkronisasi Google Drive berhasil!');
-    } finally {
-      setSyncing(false);
-    }
-  }, [state, showToast]);
-
-  const signInAndSyncGoogleDrive = useCallback(
-    async (interactive = true) => {
-      setSyncing(true);
+  const runSafeTwoWaySync = useCallback(
+    async (opts: { interactive: boolean; forceAccountPicker: boolean; silent: boolean }) => {
+      if (syncLockRef.current) return;
+      syncLockRef.current = true;
+      if (!opts.silent) setSyncing(true);
       try {
-        const { token, email } = await requestGoogleAccessToken(state.gdrive.clientId, interactive);
-        const remote = await pullStateFromDrive(token, state.gdrive.driveFileId);
-        let nextState: AppState = {
-          ...state,
-          gdrive: { ...state.gdrive, userEmail: email || state.gdrive.userEmail, autoSync: true },
-        };
-        let fileId = state.gdrive.driveFileId;
+        const snapshot = stateRef.current;
+        const { token, email } = await getValidGoogleToken({
+          clientId: snapshot.gdrive.clientId,
+          savedEmail: snapshot.gdrive.userEmail,
+          interactive: opts.interactive,
+          forceAccountPicker: opts.forceAccountPicker,
+        });
+
+        // ALWAYS: PULL -> MERGE -> PUSH so older devices never overwrite newer data
+        const remote = await pullStateFromDrive(token, snapshot.gdrive.driveFileId);
+        const latestLocal = stateRef.current;
+        let merged = latestLocal;
+        let addedFromRemote = 0;
+        let fileId = snapshot.gdrive.driveFileId;
+
         if (remote) {
           fileId = remote.fileId;
-          nextState = mergeStates(nextState, remote.state);
+          const result = mergeStates(latestLocal, remote.state);
+          merged = result.merged;
+          addedFromRemote = result.addedFromRemote;
         }
-        const pushedId = await pushStateToDrive(token, nextState, fileId);
-        setState({
-          ...nextState,
+
+        const finalizedBeforePush: AppState = {
+          ...merged,
           gdrive: {
-            ...nextState.gdrive,
-            userEmail: email || nextState.gdrive.userEmail,
-            driveFileId: pushedId,
-            autoSync: true,
+            ...merged.gdrive,
+            userEmail: email || merged.gdrive.userEmail || snapshot.gdrive.userEmail,
+            driveFileId: fileId,
+            autoSync: opts.forceAccountPicker ? true : merged.gdrive.autoSync,
             lastSyncedAt: Date.now(),
           },
-        });
-        showToast(email ? `Terhubung: ${email}` : 'Google Drive Auto-Sync aktif!');
+        };
+
+        const pushedId = await pushStateToDrive(token, finalizedBeforePush, fileId);
+        const finalized: AppState = {
+          ...finalizedBeforePush,
+          gdrive: {
+            ...finalizedBeforePush.gdrive,
+            driveFileId: pushedId,
+            lastSyncedAt: Date.now(),
+          },
+        };
+        setState(finalized);
+
+        if (!opts.silent) {
+          showToast(
+            addedFromRemote > 0
+              ? `Sinkron selesai • +${addedFromRemote} data baru dari Drive`
+              : 'Sinkron selesai • Semua data sudah terbaru'
+          );
+        } else if (addedFromRemote > 0) {
+          showToast(`Auto-sync: +${addedFromRemote} data baru ditarik dari Drive`);
+        }
       } finally {
-        setSyncing(false);
+        syncLockRef.current = false;
+        if (!opts.silent) setSyncing(false);
       }
     },
-    [state, showToast]
+    [showToast]
   );
+
+  const syncNowGoogleDrive = useCallback(async () => {
+    await runSafeTwoWaySync({ interactive: true, forceAccountPicker: false, silent: false });
+  }, [runSafeTwoWaySync]);
+
+  const signInAndSyncGoogleDrive = useCallback(
+    async (forceAccountPicker = true) => {
+      await runSafeTwoWaySync({ interactive: true, forceAccountPicker, silent: false });
+    },
+    [runSafeTwoWaySync]
+  );
+
+  // Scheduled daily auto-sync (default 02:00) + catch-up when app opens after missed slot
+  useEffect(() => {
+    if (!loaded || !state.gdrive.autoSync || !state.gdrive.userEmail) return;
+
+    const getLastSlotMs = (hhmm: string): number => {
+      const [h, m] = (hhmm || '02:00').split(':').map(Number);
+      const slot = new Date();
+      slot.setHours(Number.isNaN(h) ? 2 : h, Number.isNaN(m) ? 0 : m, 0, 0);
+      if (slot.getTime() > Date.now()) {
+        slot.setDate(slot.getDate() - 1);
+      }
+      return slot.getTime();
+    };
+
+    const maybeAutoSync = () => {
+      const cur = stateRef.current;
+      if (!cur.gdrive.autoSync || !cur.gdrive.userEmail) return;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      const lastSlot = getLastSlotMs(cur.gdrive.syncScheduleTime || '02:00');
+      if ((cur.gdrive.lastSyncedAt || 0) < lastSlot) {
+        runSafeTwoWaySync({ interactive: false, forceAccountPicker: false, silent: true }).catch(() => {
+          // silently skip when token needs manual tap
+        });
+      }
+    };
+
+    maybeAutoSync();
+    const timer = window.setInterval(maybeAutoSync, 60 * 1000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') maybeAutoSync();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [loaded, state.gdrive.autoSync, state.gdrive.userEmail, state.gdrive.syncScheduleTime, runSafeTwoWaySync]);
 
   return (
     <AppContext.Provider
@@ -494,6 +610,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         addSleepLog,
         deleteSleepLog,
         addWeightLog,
+        updateHabitConfig,
+        addNicotineLog,
+        deleteNicotineLog,
         appendChatMessage,
         applyCoachActions,
         undoCoachAction,

@@ -3,6 +3,8 @@ export type GoalType = 'cut' | 'maintain' | 'gain';
 export type CoachTone = 'Santai' | 'Suportif & Tegas' | 'Tegas';
 export type GeminiModel = string;
 export type ScreenId = 'onboarding' | 'setup-ai' | 'home' | 'coach' | 'workout' | 'progress' | 'settings';
+export type VapeTrackMode = 'session' | 'cartridge' | 'both';
+export type NicotineType = 'cigarette' | 'vape_session' | 'vape_cartridge';
 
 export interface UserProfile {
   name: string;
@@ -71,9 +73,27 @@ export interface WeightLog {
   createdAt: number;
 }
 
+export interface HabitQuitConfig {
+  smokeEnabled: boolean;
+  vapeEnabled: boolean;
+  vapeMode: VapeTrackMode;
+  dailySmokeLimit: number;
+  dailyVapeSessionLimit: number;
+}
+
+export interface NicotineLog {
+  id: string;
+  type: NicotineType;
+  date: string; // YYYY-MM-DD
+  time: string; // HH:mm
+  count: number;
+  note?: string;
+  createdAt: number;
+}
+
 export interface CoachActionRecord {
   id: string;
-  kind: 'food' | 'workout' | 'sleep' | 'water' | 'weight' | 'plan';
+  kind: 'food' | 'workout' | 'sleep' | 'water' | 'weight' | 'plan' | 'nicotine';
   refId?: string;
   date?: string;
   amountMl?: number;
@@ -109,9 +129,18 @@ export interface AiConfig {
 export interface GDriveConfig {
   clientId: string;
   autoSync: boolean;
+  syncScheduleTime?: string; // HH:mm, default "02:00"
   userEmail?: string;
   lastSyncedAt?: number;
   driveFileId?: string;
+}
+
+export interface SectionTimestamps {
+  profile?: number;
+  habitConfig?: number;
+  reminders?: number;
+  activePhase?: number;
+  ai?: number;
 }
 
 export interface WorkoutOverride {
@@ -124,6 +153,7 @@ export interface WorkoutOverride {
 export interface AppState {
   version: number;
   updatedAt: number;
+  sectionUpdatedAt?: SectionTimestamps;
   onboardingDone: boolean;
   profile: UserProfile;
   ai: AiConfig;
@@ -137,6 +167,8 @@ export interface AppState {
   workoutLogs: WorkoutLog[];
   sleepLogs: SleepLog[];
   weightLogs: WeightLog[];
+  habitConfig: HabitQuitConfig;
+  nicotineLogs: NicotineLog[];
   chatMessages: ChatMessage[];
   weeklyReview?: { text: string; generatedAt: number };
 }

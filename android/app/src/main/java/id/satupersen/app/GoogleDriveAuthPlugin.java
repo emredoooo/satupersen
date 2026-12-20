@@ -86,6 +86,17 @@ public class GoogleDriveAuthPlugin extends Plugin {
         startActivityForResult(call, intent, "onAccountPicked");
     }
 
+    @PluginMethod
+    public void getTokenSilent(PluginCall call) {
+        String email = call.getString("email");
+        boolean allowPrompt = Boolean.TRUE.equals(call.getBoolean("allowPrompt", false));
+        if (email == null || email.trim().isEmpty()) {
+            call.reject("Email akun Google tersimpan kosong.");
+            return;
+        }
+        authorizeAccount(call, email.trim(), allowPrompt);
+    }
+
     @ActivityCallback
     private void onAccountPicked(PluginCall call, ActivityResult result) {
         if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
@@ -99,7 +110,10 @@ public class GoogleDriveAuthPlugin extends Plugin {
             call.reject("Email akun Google tidak ditemukan.");
             return;
         }
+        authorizeAccount(call, email, true);
+    }
 
+    private void authorizeAccount(PluginCall call, String email, boolean allowResolution) {
         pendingCall = call;
         pendingEmail = email;
 
@@ -115,6 +129,11 @@ public class GoogleDriveAuthPlugin extends Plugin {
             .authorize(request)
             .addOnSuccessListener(getActivity(), authResult -> {
                 if (authResult.hasResolution()) {
+                    if (!allowResolution) {
+                        pendingCall = null;
+                        call.reject("Perlu konfirmasi izin manual.");
+                        return;
+                    }
                     PendingIntent pendingIntent = authResult.getPendingIntent();
                     if (pendingIntent != null) {
                         try {

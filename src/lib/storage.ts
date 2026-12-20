@@ -11,6 +11,7 @@ export function createDefaultState(): AppState {
   return {
     version: 1,
     updatedAt: Date.now(),
+    sectionUpdatedAt: {},
     onboardingDone: false,
     profile: {
       name: 'Bro',
@@ -32,6 +33,7 @@ export function createDefaultState(): AppState {
     gdrive: {
       clientId: '',
       autoSync: false,
+      syncScheduleTime: '02:00',
     },
     reminders: [
       { id: 'dinner', label: 'Batas Makan Malam', description: 'Stop makan berat biar tidur pulas', time: '19:30', enabled: true },
@@ -49,6 +51,14 @@ export function createDefaultState(): AppState {
     weightLogs: [
       { id: makeId('wt'), date: today, weightKg: 83, createdAt: Date.now() },
     ],
+    habitConfig: {
+      smokeEnabled: false,
+      vapeEnabled: false,
+      vapeMode: 'both',
+      dailySmokeLimit: 6,
+      dailyVapeSessionLimit: 6,
+    },
+    nicotineLogs: [],
     chatMessages: [
       {
         id: makeId('msg'),
@@ -88,7 +98,11 @@ function migrateState(raw: AppState): AppState {
       : oldModel;
   return {
     ...merged,
+    sectionUpdatedAt: { ...(merged.sectionUpdatedAt || {}) },
+    gdrive: { ...base.gdrive, ...(merged.gdrive || {}), syncScheduleTime: merged.gdrive?.syncScheduleTime || '02:00' },
     ai: { ...base.ai, ...merged.ai, model: upgradedModel },
+    habitConfig: { ...base.habitConfig, ...(merged.habitConfig || {}) },
+    nicotineLogs: Array.isArray(merged.nicotineLogs) ? merged.nicotineLogs : [],
   };
 }
 
@@ -182,11 +196,14 @@ export function parseAndValidateBackup(rawText: string): AppState {
       // Never overwrite user's local API key with blank string on import
       apiKey: candidate.ai?.apiKey || base.ai.apiKey,
     },
-    gdrive: { ...base.gdrive, ...candidate.gdrive },
+    gdrive: { ...base.gdrive, ...candidate.gdrive, syncScheduleTime: candidate.gdrive?.syncScheduleTime || '02:00' },
+    sectionUpdatedAt: { ...(candidate.sectionUpdatedAt || {}) },
     foodLogs: Array.isArray(candidate.foodLogs) ? candidate.foodLogs : [],
     workoutLogs: Array.isArray(candidate.workoutLogs) ? candidate.workoutLogs : [],
     sleepLogs: Array.isArray(candidate.sleepLogs) ? candidate.sleepLogs : [],
     weightLogs: Array.isArray(candidate.weightLogs) ? candidate.weightLogs : base.weightLogs,
+    habitConfig: { ...base.habitConfig, ...(candidate.habitConfig || {}) },
+    nicotineLogs: Array.isArray(candidate.nicotineLogs) ? candidate.nicotineLogs : [],
     chatMessages: Array.isArray(candidate.chatMessages) ? candidate.chatMessages : base.chatMessages,
     updatedAt: Date.now(),
   };

@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContext';
 import { calculateBasalTargets, formatNumberID } from '../lib/basal';
 import { scheduleLocalReminders } from '../lib/notifications';
 import { exportBackupJson, parseAndValidateBackup } from '../lib/storage';
-import type { CoachTone } from '../types/app';
+import type { CoachTone, VapeTrackMode } from '../types/app';
 
 export function SettingsScreen() {
   const {
@@ -14,6 +14,7 @@ export function SettingsScreen() {
     updateAi,
     updateGDrive,
     updateReminders,
+    updateHabitConfig,
     replaceAllState,
     signInAndSyncGoogleDrive,
     syncNowGoogleDrive,
@@ -184,6 +185,92 @@ export function SettingsScreen() {
           </button>
         </div>
 
+        {/* Pelacak Opsional: Kurangi Rokok & Vape */}
+        <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="between">
+            <span className="h2">Kurangi Rokok & Vape</span>
+            <span className="muted">Opsional</span>
+          </div>
+
+          <div className="reminder-row" style={{ paddingTop: 0 }}>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 12.2, fontWeight: 700 }}>Pelacak Rokok</div>
+              <div className="muted">Hitung batang & jam merokok</div>
+            </div>
+            <button
+              className={`toggle ${state.habitConfig.smokeEnabled ? 'on' : ''}`}
+              onClick={() => updateHabitConfig({ smokeEnabled: !state.habitConfig.smokeEnabled })}
+            />
+          </div>
+
+          {state.habitConfig.smokeEnabled && (
+            <div className="between" style={{ paddingLeft: 4 }}>
+              <span className="subtext" style={{ fontSize: 11.8 }}>Target maks/hari (batang)</span>
+              <input
+                type="number"
+                min={0}
+                max={60}
+                className="input-box"
+                value={state.habitConfig.dailySmokeLimit}
+                onChange={(e) => updateHabitConfig({ dailySmokeLimit: Math.max(0, Number(e.target.value) || 0) })}
+                style={{ width: 76, padding: '6px 10px', textAlign: 'center', fontSize: 12.5 }}
+              />
+            </div>
+          )}
+
+          <div className="reminder-row" style={{ borderBottom: 'none', paddingBottom: 0 }}>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 12.2, fontWeight: 700 }}>Pelacak Vape / Pod</div>
+              <div className="muted">Pilih cara ukur sesuai kebiasaanmu</div>
+            </div>
+            <button
+              className={`toggle ${state.habitConfig.vapeEnabled ? 'on' : ''}`}
+              onClick={() => updateHabitConfig({ vapeEnabled: !state.habitConfig.vapeEnabled })}
+            />
+          </div>
+
+          {state.habitConfig.vapeEnabled && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+              <div className="seg-control">
+                {([
+                  { id: 'session', label: 'Sesi Pod' },
+                  { id: 'cartridge', label: 'Cartridge' },
+                  { id: 'both', label: 'Keduanya' },
+                ] as { id: VapeTrackMode; label: string }[]).map((opt) => (
+                  <button
+                    key={opt.id}
+                    className={`seg-btn ${state.habitConfig.vapeMode === opt.id ? 'active' : ''}`}
+                    onClick={() => updateHabitConfig({ vapeMode: opt.id })}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              {(state.habitConfig.vapeMode === 'session' || state.habitConfig.vapeMode === 'both') && (
+                <div className="between" style={{ paddingLeft: 4 }}>
+                  <span className="subtext" style={{ fontSize: 11.8 }}>Target maks sesi/hari</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={60}
+                    className="input-box"
+                    value={state.habitConfig.dailyVapeSessionLimit}
+                    onChange={(e) => updateHabitConfig({ dailyVapeSessionLimit: Math.max(0, Number(e.target.value) || 0) })}
+                    style={{ width: 76, padding: '6px 10px', textAlign: 'center', fontSize: 12.5 }}
+                  />
+                </div>
+              )}
+              <div className="muted" style={{ fontSize: 10.8 }}>
+                {state.habitConfig.vapeMode === 'session'
+                  ? '1 sesi pod ≈ 10 puff setiap kali mengambil pod.'
+                  : state.habitConfig.vapeMode === 'cartridge'
+                  ? 'Catat tanggal ganti cartridge/refill untuk memantau ketahanan.'
+                  : 'Lacak sesi harian (jam pemicu) sekaligus ketahanan cartridge/refill.'}
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Google Drive Auto-Sync & Backup */}
         <div className="card card-emerald" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           <div className="between">
@@ -220,18 +307,57 @@ export function SettingsScreen() {
           {state.gdrive.userEmail && (
             <div className="muted" style={{ color: 'var(--emerald)' }}>
               Akun: {state.gdrive.userEmail}
-              {state.gdrive.lastSyncedAt ? ` • Terakhir: ${new Date(state.gdrive.lastSyncedAt).toLocaleTimeString('id-ID')}` : ''}
+              {state.gdrive.lastSyncedAt
+                ? ` • Terakhir: ${new Date(state.gdrive.lastSyncedAt).toLocaleString('id-ID', {
+                    day: '2-digit',
+                    month: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}`
+                : ''}
             </div>
           )}
 
-          <div className="grid-2">
-            <button className="btn btn-primary btn-sm" onClick={handleGoogleLogin} disabled={syncing}>
-              {syncing ? 'Memproses...' : 'Login Google'}
-            </button>
-            <button className="btn btn-secondary btn-sm" onClick={handleSyncNow} disabled={syncing}>
-              <RefreshCw size={14} /> Sync Sekarang
-            </button>
+          <div className="reminder-row" style={{ padding: '6px 0 4px', borderBottom: 'none' }}>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 12, fontWeight: 700 }}>Auto-Sync Harian</div>
+              <div className="muted" style={{ fontSize: 10.6 }}>
+                PULL → MERGE → PUSH anti-nimpa (jalan saat dibuka jika terlewat)
+              </div>
+            </div>
+            <input
+              type="time"
+              value={state.gdrive.syncScheduleTime || '02:00'}
+              onChange={(e) => updateGDrive({ syncScheduleTime: e.target.value })}
+              style={{
+                background: 'var(--bg-surface-alt)',
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 8,
+                padding: '4px 6px',
+                fontSize: 11.5,
+                fontWeight: 700,
+              }}
+            />
+            <button
+              className={`toggle ${state.gdrive.autoSync ? 'on' : ''}`}
+              onClick={() => updateGDrive({ autoSync: !state.gdrive.autoSync })}
+            />
           </div>
+
+          {state.gdrive.userEmail ? (
+            <div className="grid-2">
+              <button className="btn btn-primary btn-sm" onClick={handleSyncNow} disabled={syncing}>
+                <RefreshCw size={14} /> {syncing ? 'Sinkron...' : 'Sync Sekarang'}
+              </button>
+              <button className="btn btn-secondary btn-sm" onClick={handleGoogleLogin} disabled={syncing}>
+                Ganti Akun
+              </button>
+            </div>
+          ) : (
+            <button className="btn btn-primary btn-sm" onClick={handleGoogleLogin} disabled={syncing}>
+              {syncing ? 'Memproses...' : 'Login Google & Sinkron'}
+            </button>
+          )}
 
           <div style={{ paddingTop: 6, borderTop: '1px solid rgba(34,197,94,0.2)' }}>
             <div className="muted" style={{ marginBottom: 7 }}>Cadangan file manual (tanpa login Google):</div>

@@ -13,7 +13,7 @@ import { requestWeeklyReview } from '../lib/gemini';
 type RangeKey = '7d' | '30d' | '3m';
 
 export function ProgressScreen() {
-  const { state, addWeightLog, addSleepLog, setWeeklyReview, setScreen, showToast } = useApp();
+  const { state, addWeightLog, addSleepLog, addNicotineLog, setWeeklyReview, setScreen, showToast } = useApp();
   const [range, setRange] = useState<RangeKey>('7d');
   const [modal, setModal] = useState<'none' | 'weight' | 'sleep'>('none');
   const [weightInp, setWeightInp] = useState(String(state.profile.weightKg));
@@ -55,6 +55,43 @@ export function ProgressScreen() {
   // Sleep 7-day bars
   const last7 = getLastNDaysISO(7);
   const targetBedMin = bedTimeToMinutesFrom18(state.profile.targetBedTime);
+
+  // Optional nicotine analytics
+  const hc = state.habitConfig;
+  const showHabitProg = hc.smokeEnabled || hc.vapeEnabled;
+  const showVapeCartridge = hc.vapeEnabled && (hc.vapeMode === 'cartridge' || hc.vapeMode === 'both');
+  const nicLogs = (state.nicotineLogs || []).filter((n) => {
+    if (n.type === 'cigarette') return hc.smokeEnabled;
+    if (n.type === 'vape_session') return hc.vapeEnabled && hc.vapeMode !== 'cartridge';
+    return showVapeCartridge;
+  });
+  const usageLogs = nicLogs.filter((n) => n.type !== 'vape_cartridge');
+  const combinedLimit =
+    (hc.smokeEnabled ? hc.dailySmokeLimit : 0) +
+    (hc.vapeEnabled && hc.vapeMode !== 'cartridge' ? hc.dailyVapeSessionLimit : 0);
+  const maxNic7 = Math.max(
+    1,
+    combinedLimit,
+    ...last7.map((d) => usageLogs.filter((n) => n.date === d).reduce((s, x) => s + x.count, 0))
+  );
+  // Trigger window analysis
+  const windowCounts = { 'Pagi (05–11)': 0, 'Siang (11–15)': 0, 'Sore (15–19)': 0, 'Malam (19–05)': 0 };
+  for (const log of usageLogs) {
+    const hr = Number(log.time.split(':')[0]);
+    if (hr >= 5 && hr < 11) windowCounts['Pagi (05–11)'] += log.count;
+    else if (hr >= 11 && hr < 15) windowCounts['Siang (11–15)'] += log.count;
+    else if (hr >= 15 && hr < 19) windowCounts['Sore (15–19)'] += log.count;
+    else windowCounts['Malam (19–05)'] += log.count;
+  }
+  const topWindow = Object.entries(windowCounts).sort((a, b) => b[1] - a[1])[0];
+  const cartridgeLogs = nicLogs
+    .filter((n) => n.type === 'vape_cartridge')
+    .sort((a, b) => a.createdAt - b.createdAt);
+  let avgCartridgeDays: number | null = null;
+  if (cartridgeLogs.length >= 2) {
+    const spanDays = (cartridgeLogs[cartridgeLogs.length - 1].createdAt - cartridgeLogs[0].createdAt) / (1000 * 60 * 60 * 24);
+    avgCartridgeDays = Number((spanDays / (cartridgeLogs.length - 1)).toFixed(1));
+  }
 
   const handleGenerateReview = async () => {
     if (!state.ai.apiKey.trim()) {
@@ -193,6 +230,63 @@ export function ProgressScreen() {
             })}
           </svg>
         </div>
+
+        {/* Optional Rokok / Vape Progress */}
+        {showHabitProg && (
+          <div className="card card-rose">
+            <div className="between" style={{ marginBottom: 8 }}>
+              <span className="h2" style={{ fontSize: 13.5 }}>Progres Rokok & Vape (7 Hari)</span>
+              {topWindow && topWindow[1] > 0 && (
+                <span className="badge badge-rose">Rawan: {topWindow[0]}</span>
+              )}
+            </div>
+
+            {(hc.smokeEnabled || (hc.vapeEnabled && hc.vapeMode !== 'cartridge')) && (
+              <svg width="100%" height="114" viewBox="0 0 320 114">
+                {last7.map((d, idx) => {
+                  const total = usageLogs.filter((n) => n.date === d).reduce((s, x) => s + x.count, 0);
+                  const x = 22 + idx * 43;
+                  const h = total === 0 ? 6 : Math.max(14, Math.round((total / maxNic7) * 68));
+                  const y = 90 - h;
+                  const color = total === 0 ? '#22C55E' : combinedLimit > 0 && total > combinedLimit ? '#F43F5E' : '#F59E0B';
+                  return (
+                    <g key={d}>
+                      <rect x={x} y={y} width="22" height={h} rx="6" fill={color} />
+                      {total > 0 && (
+                        <text x={x + 11} y={y - 4} fill="#F3F6FA" fontSize="9.5" textAnchor="middle">{total}</text>
+                      )}
+                      <text x={x + 11} y="108" fill={d === getTodayISO() ? '#F3F6FA' : '#64748B'} fontSize="10" textAnchor="middle">
+                        {formatShortDay(d)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            )}
+
+            {showVapeCartridge && (
+              <div className="between" style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid rgba(244,63,94,0.2)' }}>
+                <div>
+                  <div style={{ fontSize: 12, fontWeight: 700 }}>Ketahanan Cartridge / Refill</div>
+                  <div className="muted">
+                    {cartridgeLogs.length}× tercatat
+                    {avgCartridgeDays !== null ? ` • rata-rata ${avgCartridgeDays} hari/pod` : ' • catat min. 2× untuk rata-rata'}
+                  </div>
+                </div>
+                <button
+                  className="badge badge-sky"
+                  style={{ padding: '6px 10px' }}
+                  onClick={() => {
+                    addNicotineLog('vape_cartridge', 1);
+                    showToast('Ganti cartridge pod tercatat!');
+                  }}
+                >
+                  + Ganti Pod
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* AI Weekly Review */}
         <div className="card card-emerald" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>

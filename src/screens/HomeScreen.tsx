@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import {
   calculateBasalTargets,
   formatDateIndo,
+  formatDurationSince,
   formatHoursMinutes,
   formatLitersID,
   formatNumberID,
@@ -18,6 +19,8 @@ export function HomeScreen() {
     setScreen,
     setCoachDraft,
     addWater,
+    addNicotineLog,
+    deleteNicotineLog,
     deleteFoodLog,
     deleteWorkoutLog,
     showToast,
@@ -61,6 +64,27 @@ export function HomeScreen() {
   const basePlan = PHASE_PLANS[state.activePhase];
   const todayTitle = planOverride ? planOverride.title : basePlan.title;
   const todaySub = planOverride ? planOverride.subtitle : basePlan.subtitle;
+
+  const hc = state.habitConfig;
+  const showHabitCard = hc.smokeEnabled || hc.vapeEnabled;
+  const showVapeSession = hc.vapeEnabled && (hc.vapeMode === 'session' || hc.vapeMode === 'both');
+  const showVapeCartridge = hc.vapeEnabled && (hc.vapeMode === 'cartridge' || hc.vapeMode === 'both');
+  const nicLogs = state.nicotineLogs || [];
+  const nicToday = nicLogs.filter((n) => n.date === today);
+  const cigToday = nicToday.filter((n) => n.type === 'cigarette').reduce((s, x) => s + x.count, 0);
+  const vapeSessionToday = nicToday.filter((n) => n.type === 'vape_session').reduce((s, x) => s + x.count, 0);
+  const lastUsage = nicLogs
+    .filter((n) => (hc.smokeEnabled && n.type === 'cigarette') || (showVapeSession && n.type === 'vape_session'))
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  const lastCartridge = nicLogs
+    .filter((n) => n.type === 'vape_cartridge')
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  const habitCardTitle =
+    hc.smokeEnabled && hc.vapeEnabled
+      ? 'Kurangi Rokok & Vape'
+      : hc.smokeEnabled
+      ? 'Kurangi Rokok'
+      : 'Kurangi Vape / Pod';
 
   const ringCirc = 2 * Math.PI * 40;
   const ringOffset = ringCirc * (1 - calPct);
@@ -225,6 +249,89 @@ export function HomeScreen() {
               : 'Belum ada log tidur — laporkan di Coach AI atau tab Progres.'}
           </div>
         </div>
+
+        {/* Optional Rokok / Vape Tracker */}
+        {showHabitCard && (
+          <div className="card card-rose">
+            <div className="between">
+              <span className="h2" style={{ fontSize: 13.5 }}>{habitCardTitle}</span>
+              <span className={`badge ${lastUsage ? 'badge-emerald' : 'badge-sky'}`}>
+                {lastUsage ? `Bebas ${formatDurationSince(lastUsage.createdAt)}` : 'Hari ini bersih ✨'}
+              </span>
+            </div>
+
+            <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+              {hc.smokeEnabled && (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ flex: 1, minWidth: 120 }}
+                  onClick={() => {
+                    const log = addNicotineLog('cigarette', 1);
+                    showToast(`+1 Rokok tercatat jam ${log.time}`);
+                  }}
+                >
+                  <span>🚬 +1 Rokok</span>
+                  <span style={{ color: cigToday > hc.dailySmokeLimit ? 'var(--rose)' : 'var(--amber)' }}>
+                    {cigToday}/{hc.dailySmokeLimit}
+                  </span>
+                </button>
+              )}
+              {showVapeSession && (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ flex: 1, minWidth: 120 }}
+                  onClick={() => {
+                    const log = addNicotineLog('vape_session', 1);
+                    showToast(`+1 Sesi Pod tercatat jam ${log.time}`);
+                  }}
+                >
+                  <span>💨 +1 Sesi Pod</span>
+                  <span style={{ color: vapeSessionToday > hc.dailyVapeSessionLimit ? 'var(--rose)' : 'var(--sky)' }}>
+                    {vapeSessionToday}/{hc.dailyVapeSessionLimit}
+                  </span>
+                </button>
+              )}
+              {showVapeCartridge && (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  style={{ flex: 1, minWidth: 140 }}
+                  onClick={() => {
+                    const log = addNicotineLog('vape_cartridge', 1);
+                    showToast(`Ganti cartridge dicatat (${log.time})`);
+                  }}
+                >
+                  <span>🔋 Ganti Pod</span>
+                  <span className="muted">
+                    {lastCartridge ? formatDurationSince(lastCartridge.createdAt) : 'Baru'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {nicToday.length > 0 && (
+              <div className="time-chip-wrap">
+                {nicToday
+                  .slice()
+                  .sort((a, b) => b.createdAt - a.createdAt)
+                  .map((n) => (
+                    <button
+                      key={n.id}
+                      className="time-chip"
+                      title="Tap untuk hapus"
+                      onClick={() => {
+                        deleteNicotineLog(n.id);
+                        showToast('Log dihapus.');
+                      }}
+                    >
+                      <span>{n.type === 'cigarette' ? '🚬' : n.type === 'vape_cartridge' ? '🔋' : '💨'}</span>
+                      <span>{n.time}</span>
+                      <span style={{ opacity: 0.6 }}>×</span>
+                    </button>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Quick AI Banner */}
         <button className="quick-ai-banner" onClick={() => setScreen('coach')}>

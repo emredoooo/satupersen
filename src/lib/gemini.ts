@@ -1,5 +1,14 @@
-import { calculateBasalTargets, getLastNDaysISO, getTodayISO, formatHoursMinutes } from './basal';
-import type { AppState, GeminiModel } from '../types/app';
+import {
+  calculateBasalTargets,
+  formatDateIndo,
+  formatHoursMinutes,
+  formatTimestampHHMM,
+  getDateISOFromTimestamp,
+  getLastNDaysISO,
+  getNowTimeHHMM,
+  getTodayISO,
+} from './basal';
+import type { AppState, GeminiModel, NicotineType } from '../types/app';
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
@@ -42,7 +51,7 @@ export async function fetchAvailableGeminiModels(apiKey: string): Promise<Gemini
 }
 
 export interface RawCoachAction {
-  type: 'log_food' | 'log_workout' | 'log_sleep' | 'log_water' | 'log_weight' | 'adjust_today_workout';
+  type: 'log_food' | 'log_workout' | 'log_sleep' | 'log_water' | 'log_weight' | 'adjust_today_workout' | 'log_nicotine';
   title?: string;
   calories?: number;
   proteinG?: number;
@@ -58,6 +67,9 @@ export interface RawCoachAction {
   weightKg?: number;
   subtitle?: string;
   exercises?: { name: string; detail: string }[];
+  nicotineType?: NicotineType;
+  count?: number;
+  note?: string;
 }
 
 export interface CoachAiResponse {
@@ -121,15 +133,32 @@ function buildSystemInstruction(state: AppState): string {
       ? 'Gaya bicara: tegas, langsung ke inti, disiplin tinggi tapi tetap membangun.'
       : 'Gaya bicara: santai & suportif seperti teman, namun berani tegas jika user begadang, skip latihan, atau makan larut malam.';
 
+  const nowTime = getNowTimeHHMM();
+  const habitLines: string[] = [];
+  const hc = state.habitConfig;
+  if (hc?.smokeEnabled || hc?.vapeEnabled) {
+    const nicToday = (state.nicotineLogs || []).filter((n) => n.date === today);
+    const cigToday = nicToday.filter((n) => n.type === 'cigarette').reduce((a, b) => a + b.count, 0);
+    const vapeToday = nicToday.filter((n) => n.type === 'vape_session').reduce((a, b) => a + b.count, 0);
+    const parts: string[] = [];
+    if (hc.smokeEnabled) parts.push(`Rokok hari ini: ${cigToday}/${hc.dailySmokeLimit} btg`);
+    if (hc.vapeEnabled) parts.push(`Sesi pod hari ini: ${vapeToday}/${hc.dailyVapeSessionLimit} sesi (mode: ${hc.vapeMode})`);
+    habitLines.push(`- Pelacak kurangi rokok/vape aktif: ${parts.join(' | ')}.`);
+    habitLines.push('- Jika user melapor merokok/nge-pod/ganti cartridge, gunakan action: {"type":"log_nicotine","nicotineType":"cigarette|vape_session|vape_cartridge","count":1,"note":"opsional"}.');
+  }
+
   return [
     'Kamu adalah "Coach Satu Persen", asisten hidup sehat pribadi berbahasa Indonesia di dalam aplikasi mobile offline-first.',
     toneGuide,
     'Jawab singkat, jelas, praktis (maksimal 2–4 kalimat untuk reply).',
-    'Konteks pengguna hari ini (' + today + '):',
+    `Waktu saat ini: ${formatDateIndo(today)} (${today}) pukul ${nowTime}.`,
+    'Setiap pesan user menyertakan penanda waktu [YYYY-MM-DD HH:mm]. Gunakan waktu ini sebagai acuan pasti ketika user mengirim foto makanan atau berkata "baru bangun", "barusan makan", "barusan ngerokok", dll. tanpa menyebut jam.',
+    'Konteks pengguna hari ini:',
     `- Profil: ${state.profile.gender === 'male' ? 'Pria' : 'Wanita'}, ${state.profile.age} thn, TB ${state.profile.heightCm} cm, BB ${state.profile.weightKg} kg, tujuan: ${state.profile.goal}.`,
     `- BMR: ${targets.bmr} kkal | TDEE: ${targets.tdee} kkal | Target Harian: ${targets.calorieTarget} kkal | Protein: ${targets.proteinG}g | Air: ${targets.waterMl}ml.`,
     `- Target Tidur: ${state.profile.targetBedTime} → ${state.profile.targetWakeTime} | Batas makan malam: ${state.profile.dinnerCutoffTime}.`,
     `- Sudah tercatat hari ini: ${calIn} kkal, protein ${protIn}g, air ${waterIn}ml, latihan: ${workoutsToday.length} sesi. Rata-rata tidur 7 hari: ${avgSleep}.`,
+    ...habitLines,
     'Kembalikan HANYA JSON valid (tanpa markdown fence) dengan struktur:',
     '{"reply":"pesan coach dalam bahasa Indonesia","actions":[...]}',
     'Gunakan actions bila user melaporkan aktivitas/makanan/foto/tidur/minum/berat/jadwal:',
@@ -240,13 +269,21 @@ export async function sendCoachMessage(params: {
       },
     });
   }
+  const nowStamp = `[${getTodayISO()} ${getNowTimeHHMM()}]`;
   parts.push({
-    text: text.trim() || 'Tolong analisis foto makanan ini dan catat estimasi kalori serta makronya.',
+    text: `${nowStamp} ${text.trim() || 'Tolong analisis foto makanan ini dan catat estimasi kalori serta makronya.'}`,
   });
 
   const history = state.chatMessages.slice(-6).map((m) => ({
     role: m.role === 'user' ? 'user' : 'model',
-    parts: [{ text: m.text }],
+    parts: [
+      {
+        text:
+          m.role === 'user'
+            ? `[${getDateISOFromTimestamp(m.timestamp)} ${formatTimestampHHMM(m.timestamp)}] ${m.text}`
+            : m.text,
+      },
+    ],
   }));
 
   const res = await fetch(`${GEMINI_BASE}/${model}:generateContent?key=${encodeURIComponent(key)}`, {

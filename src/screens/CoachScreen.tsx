@@ -1,6 +1,7 @@
 import { Camera, Send, Undo2, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { formatChatDayLabel, formatTimestampHHMM, getDateISOFromTimestamp } from '../lib/basal';
 import { compressImageToBase64, sendCoachMessage } from '../lib/gemini';
 
 export function CoachScreen() {
@@ -125,40 +126,52 @@ export function CoachScreen() {
           </div>
         )}
 
-        {state.chatMessages.map((msg) => (
-          <div className={`msg ${msg.role}`} key={msg.id}>
-            <div className="bubble">
-              {msg.imageDataUrl && <img src={msg.imageDataUrl} alt="Foto makanan" className="chat-photo" />}
-              {msg.actions && msg.actions.length > 0 && (
-                <div>
-                  {msg.actions.map((act) => (
-                    <div className={`auto-log-card ${act.kind}`} key={act.id}>
-                      <div className="between">
-                        <span style={{ fontSize: 11, fontWeight: 700, color: act.kind === 'sleep' ? 'var(--indigo)' : act.kind === 'workout' || act.kind === 'plan' ? 'var(--sky)' : 'var(--emerald)' }}>
-                          ✓ {act.summaryTitle}
-                        </span>
-                        <div className="row" style={{ gap: 6 }}>
-                          {act.metricBadge && (
-                            <strong style={{ fontSize: 11, color: act.kind === 'food' ? 'var(--amber)' : 'var(--text-primary)' }}>
-                              {act.metricBadge}
-                            </strong>
-                          )}
-                          {(act.refId || act.amountMl) && (
-                            <button onClick={() => undoCoachAction(act)} title="Batalkan" style={{ color: 'var(--text-muted)' }}>
-                              <Undo2 size={12} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="muted" style={{ marginTop: 2 }}>{act.summaryMeta}</div>
-                    </div>
-                  ))}
-                </div>
+        {state.chatMessages.map((msg, idx) => {
+          const msgDate = getDateISOFromTimestamp(msg.timestamp);
+          const prevDate = idx > 0 ? getDateISOFromTimestamp(state.chatMessages[idx - 1].timestamp) : null;
+          const showDayDivider = msgDate !== prevDate;
+
+          return (
+            <React.Fragment key={msg.id}>
+              {showDayDivider && (
+                <div className="chat-day-divider">{formatChatDayLabel(msgDate)}</div>
               )}
-              {msg.text}
-            </div>
-          </div>
-        ))}
+              <div className={`msg ${msg.role}`}>
+                <div className="bubble">
+                  {msg.imageDataUrl && <img src={msg.imageDataUrl} alt="Foto makanan" className="chat-photo" />}
+                  {msg.actions && msg.actions.length > 0 && (
+                    <div>
+                      {msg.actions.map((act) => (
+                        <div className={`auto-log-card ${act.kind}`} key={act.id}>
+                          <div className="between">
+                            <span style={{ fontSize: 11, fontWeight: 700, color: act.kind === 'sleep' ? 'var(--indigo)' : act.kind === 'workout' || act.kind === 'plan' ? 'var(--sky)' : act.kind === 'nicotine' ? 'var(--rose)' : 'var(--emerald)' }}>
+                              ✓ {act.summaryTitle}
+                            </span>
+                            <div className="row" style={{ gap: 6 }}>
+                              {act.metricBadge && (
+                                <strong style={{ fontSize: 11, color: act.kind === 'food' ? 'var(--amber)' : act.kind === 'nicotine' ? 'var(--rose)' : 'var(--text-primary)' }}>
+                                  {act.metricBadge}
+                                </strong>
+                              )}
+                              {(act.refId || act.amountMl) && (
+                                <button onClick={() => undoCoachAction(act)} title="Batalkan" style={{ color: 'var(--text-muted)' }}>
+                                  <Undo2 size={12} />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="muted" style={{ marginTop: 2 }}>{act.summaryMeta}</div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {msg.text}
+                  <span className="bubble-time">{formatTimestampHHMM(msg.timestamp)}</span>
+                </div>
+              </div>
+            </React.Fragment>
+          );
+        })}
 
         {sending && (
           <div className="msg assistant">
@@ -182,6 +195,16 @@ export function CoachScreen() {
         <button className="quick-chip" onClick={() => handleSend('Malam ini lembur, geser latihan jadi sesi ringan')}>
           ⚡ Lembur/Skip
         </button>
+        {state.habitConfig?.smokeEnabled && (
+          <button className="quick-chip" onClick={() => handleSend('Barusan merokok 1 batang')}>
+            🚬 +1 Rokok
+          </button>
+        )}
+        {state.habitConfig?.vapeEnabled && state.habitConfig.vapeMode !== 'cartridge' && (
+          <button className="quick-chip" onClick={() => handleSend('Barusan nge-pod 1 sesi')}>
+            💨 +1 Sesi Pod
+          </button>
+        )}
       </div>
 
       {pendingImg && (
