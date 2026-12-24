@@ -1,10 +1,24 @@
-import { Camera, Send, Undo2, X } from 'lucide-react';
+import { Camera, Maximize2, Send, Sparkles, Undo2, X } from 'lucide-react';
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { formatChatDayLabel, formatTimestampHHMM, getDateISOFromTimestamp } from '../lib/basal';
+import {
+  calculateBasalTargets,
+  formatChatDayLabel,
+  formatHoursMinutes,
+  formatLitersID,
+  formatNumberID,
+  formatTimestampHHMM,
+  getDateISOFromTimestamp,
+  getTodayISO,
+} from '../lib/basal';
 import { compressImageToBase64, sendCoachMessage } from '../lib/gemini';
 
-export function CoachScreen() {
+interface CoachScreenProps {
+  compactPanel?: boolean;
+  onClosePanel?: () => void;
+}
+
+export function CoachScreen({ compactPanel = false, onClosePanel }: CoachScreenProps) {
   const {
     state,
     coachDraft,
@@ -98,21 +112,22 @@ export function CoachScreen() {
     }
   };
 
-  return (
-    <>
-      <header className="chat-header">
-        <div className="row" style={{ gap: 9 }}>
-          <div className="coach-avatar">AI</div>
-          <div>
-            <div style={{ fontSize: 14, fontWeight: 800 }}>Coach Satu Persen</div>
-            <div style={{ fontSize: 10.5, fontWeight: 600, color: state.ai.apiKey ? 'var(--emerald)' : 'var(--amber)' }}>
-              ● {state.ai.apiKey ? `${state.ai.model} • Lokal` : 'API Key belum diisi'}
-            </div>
-          </div>
-        </div>
-        <span className="badge badge-emerald">{state.ai.tone}</span>
-      </header>
+  // Live context stats shown on Desktop full Coach view
+  const today = getTodayISO();
+  const targets = calculateBasalTargets(state.profile);
+  const foodToday = state.foodLogs.filter((f) => f.date === today);
+  const calIn = foodToday.reduce((s, f) => s + f.calories, 0);
+  const protIn = foodToday.reduce((s, f) => s + f.proteinG, 0);
+  const waterToday = state.waterByDate[today] || 0;
+  const workoutsToday = state.workoutLogs.filter((w) => w.date === today);
+  const sleepLatest = state.sleepLogs.slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+  const hc = state.habitConfig;
+  const nicToday = (state.nicotineLogs || []).filter((n) => n.date === today);
+  const cigToday = nicToday.filter((n) => n.type === 'cigarette').reduce((s, x) => s + x.count, 0);
+  const vapeToday = nicToday.filter((n) => n.type === 'vape_session').reduce((s, x) => s + x.count, 0);
 
+  const chatCore = (
+    <div className="desk-coach-main">
       <div className="chat-scroll" ref={scrollRef}>
         {!state.ai.apiKey && (
           <div className="card card-sky">
@@ -251,6 +266,130 @@ export function CoachScreen() {
           <Send size={17} />
         </button>
       </form>
+    </div>
+  );
+
+  return (
+    <>
+      <header className="chat-header">
+        <div className="row" style={{ gap: 9 }}>
+          <div className="coach-avatar">AI</div>
+          <div>
+            <div style={{ fontSize: 14, fontWeight: 800 }}>Coach Satu Persen</div>
+            <div style={{ fontSize: 10.5, fontWeight: 600, color: state.ai.apiKey ? 'var(--emerald)' : 'var(--amber)' }}>
+              ● {state.ai.apiKey ? `${state.ai.model} • Lokal` : 'API Key belum diisi'}
+            </div>
+          </div>
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          {!compactPanel && <span className="badge badge-emerald">{state.ai.tone}</span>}
+          {compactPanel && (
+            <>
+              <button
+                className="icon-btn"
+                style={{ width: 32, height: 32, borderRadius: 10 }}
+                onClick={() => setScreen('coach')}
+                title="Buka Layar Penuh"
+              >
+                <Maximize2 size={14} />
+              </button>
+              {onClosePanel && (
+                <button
+                  className="icon-btn"
+                  style={{ width: 32, height: 32, borderRadius: 10 }}
+                  onClick={onClosePanel}
+                  title="Tutup Panel"
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </header>
+
+      {compactPanel ? (
+        chatCore
+      ) : (
+        <div className="desk-coach-split">
+          {chatCore}
+
+          {/* Desktop Live Context Panel */}
+          <aside className="desk-coach-context">
+            <div className="card" style={{ padding: 13 }}>
+              <div className="between" style={{ marginBottom: 6 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 800 }}>Konteks Live Hari Ini</span>
+                <span className="badge badge-sky">Dibaca AI</span>
+              </div>
+              <div className="ctx-row">
+                <span className="muted">Sisa Kalori</span>
+                <strong style={{ color: 'var(--amber)' }}>
+                  {formatNumberID(Math.max(0, targets.calorieTarget - calIn))} kkal
+                </strong>
+              </div>
+              <div className="ctx-row">
+                <span className="muted">Protein</span>
+                <strong style={{ color: 'var(--emerald)' }}>{protIn} / {targets.proteinG}g</strong>
+              </div>
+              <div className="ctx-row">
+                <span className="muted">Air Putih</span>
+                <strong style={{ color: 'var(--sky)' }}>{formatLitersID(waterToday)} / {formatLitersID(targets.waterMl)} L</strong>
+              </div>
+              <div className="ctx-row">
+                <span className="muted">Sesi Latihan</span>
+                <strong>{workoutsToday.length} sesi</strong>
+              </div>
+              <div className="ctx-row">
+                <span className="muted">Tidur Terakhir</span>
+                <strong style={{ color: 'var(--indigo)' }}>
+                  {sleepLatest ? formatHoursMinutes(sleepLatest.durationHours) : '-'}
+                </strong>
+              </div>
+              {hc.smokeEnabled && (
+                <div className="ctx-row">
+                  <span className="muted">Rokok Hari Ini</span>
+                  <strong style={{ color: cigToday > hc.dailySmokeLimit ? 'var(--rose)' : 'var(--text-primary)' }}>
+                    {cigToday}/{hc.dailySmokeLimit} btg
+                  </strong>
+                </div>
+              )}
+              {hc.vapeEnabled && hc.vapeMode !== 'cartridge' && (
+                <div className="ctx-row">
+                  <span className="muted">Sesi Pod</span>
+                  <strong style={{ color: vapeToday > hc.dailyVapeSessionLimit ? 'var(--rose)' : 'var(--text-primary)' }}>
+                    {vapeToday}/{hc.dailyVapeSessionLimit} sesi
+                  </strong>
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div className="row" style={{ gap: 6, paddingLeft: 2 }}>
+                <Sparkles size={14} color="#22C55E" />
+                <span style={{ fontSize: 12, fontWeight: 700 }}>Prompt Analisis Cepat</span>
+              </div>
+              <button
+                className="prompt-card-btn"
+                onClick={() => handleSend('Evaluasi pola makan, protein, dan tidurku beberapa hari terakhir. Apa 1 hal paling penting yang harus aku perbaiki besok?')}
+              >
+                Evaluasi pola makan & tidur beberapa hari terakhir
+              </button>
+              <button
+                className="prompt-card-btn"
+                onClick={() => handleSend('Berdasarkan sisa kalori dan target protein hari ini, sarankan 2 pilihan makan malam gampang di warteg/ojol sebelum jam batas makan malam.')}
+              >
+                Rekomendasi makan malam sesuai sisa kalori
+              </button>
+              <button
+                className="prompt-card-btn"
+                onClick={() => handleSend('Lihat konsistensi latihanku minggu ini. Kapan aku siap naik intensitas lari atau push-up/pull-up?')}
+              >
+                Cek kesiapan naik level latihan
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
     </>
   );
 }

@@ -3,7 +3,9 @@ import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   bedTimeToMinutesFrom18,
+  calculateBasalTargets,
   formatHoursMinutes,
+  formatNumberID,
   formatShortDay,
   getLastNDaysISO,
   getTodayISO,
@@ -55,6 +57,18 @@ export function ProgressScreen() {
   // Sleep 7-day bars
   const last7 = getLastNDaysISO(7);
   const targetBedMin = bedTimeToMinutesFrom18(state.profile.targetBedTime);
+  const targets = calculateBasalTargets(state.profile);
+  const maxCal7 = Math.max(
+    targets.calorieTarget,
+    ...last7.map((d) => state.foodLogs.filter((f) => f.date === d).reduce((s, x) => s + x.calories, 0)),
+    1
+  );
+  const avgProtein7 = Math.round(
+    last7.reduce(
+      (sum, d) => sum + state.foodLogs.filter((f) => f.date === d).reduce((s, x) => s + x.proteinG, 0),
+      0
+    ) / 7
+  );
 
   // Optional nicotine analytics
   const hc = state.habitConfig;
@@ -119,9 +133,14 @@ export function ProgressScreen() {
     <>
       <header className="app-header">
         <h1 className="h1" style={{ fontSize: 20 }}>Progres & Tidur</h1>
-        <button className="badge badge-indigo" onClick={() => setModal('sleep')}>
-          <Plus size={12} /> Tidur
-        </button>
+        <div className="row" style={{ gap: 7 }}>
+          <button className="badge badge-emerald desk-only" onClick={() => setScreen('history')}>
+            Tabel Riwayat →
+          </button>
+          <button className="badge badge-indigo" onClick={() => setModal('sleep')}>
+            <Plus size={12} /> Tidur
+          </button>
+        </div>
       </header>
 
       <div className="screen-scroll" style={{ paddingTop: 2 }}>
@@ -155,8 +174,10 @@ export function ProgressScreen() {
           </div>
         </div>
 
-        {/* Weight Trend Card */}
-        <div className="card">
+        {/* Weight Trend + Sleep Bars Grid on Desktop */}
+        <div className="desk-grid-2">
+          {/* Weight Trend Card */}
+          <div className="card">
           <div className="between" style={{ marginBottom: 8 }}>
             <span className="h2" style={{ fontSize: 13.5 }}>Tren Berat Badan</span>
             <button className="badge badge-emerald" onClick={() => { setWeightInp(String(latestWeight)); setModal('weight'); }}>
@@ -170,9 +191,9 @@ export function ProgressScreen() {
                 <stop offset="100%" stopColor="#22C55E" stopOpacity="0" />
               </linearGradient>
             </defs>
-            <line x1="16" y1="24" x2="304" y2="24" stroke="#243040" strokeDasharray="4 4" />
-            <line x1="16" y1="61" x2="304" y2="61" stroke="#243040" strokeDasharray="4 4" />
-            <line x1="16" y1="98" x2="304" y2="98" stroke="#243040" />
+            <line x1="16" y1="24" x2="304" y2="24" stroke="var(--border-subtle)" strokeDasharray="4 4" />
+            <line x1="16" y1="61" x2="304" y2="61" stroke="var(--border-subtle)" strokeDasharray="4 4" />
+            <line x1="16" y1="98" x2="304" y2="98" stroke="var(--border-subtle)" />
             {svgPoints.length >= 2 && <path d={areaPath} fill="url(#wGradLive)" />}
             {svgPoints.length >= 2 && (
               <path d={linePath} fill="none" stroke="#22C55E" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
@@ -183,11 +204,11 @@ export function ProgressScreen() {
                   cx={p.x}
                   cy={p.y}
                   r={idx === svgPoints.length - 1 ? 5 : 3.5}
-                  fill="#22C55E"
-                  stroke="#0B0F14"
+                  fill="var(--emerald)"
+                  stroke="var(--bg-surface)"
                   strokeWidth={idx === svgPoints.length - 1 ? 2 : 0}
                 />
-                <text x={p.x} y="116" fill={idx === svgPoints.length - 1 ? '#F3F6FA' : '#64748B'} fontSize="9.5" textAnchor="middle">
+                <text x={p.x} y="116" fill={idx === svgPoints.length - 1 ? 'var(--text-primary)' : 'var(--text-muted)'} fontSize="9.5" textAnchor="middle">
                   {p.label}
                 </text>
               </g>
@@ -209,8 +230,8 @@ export function ProgressScreen() {
               if (!log) {
                 return (
                   <g key={d}>
-                    <rect x={x} y="92" width="22" height="6" rx="3" fill="#222E3D" />
-                    <text x={x + 11} y="114" fill="#64748B" fontSize="10" textAnchor="middle">{formatShortDay(d)}</text>
+                    <rect x={x} y="92" width="22" height="6" rx="3" fill="var(--bg-elevated)" />
+                    <text x={x + 11} y="114" fill="var(--text-muted)" fontSize="10" textAnchor="middle">{formatShortDay(d)}</text>
                   </g>
                 );
               }
@@ -221,14 +242,15 @@ export function ProgressScreen() {
               const onTarget = bedMin <= targetBedMin + 25;
               return (
                 <g key={d}>
-                  <rect x={x} y={y} width="22" height={h} rx="6" fill={onTarget ? '#22C55E' : '#818CF8'} />
-                  <text x={x + 11} y="114" fill={d === getTodayISO() ? '#F3F6FA' : '#64748B'} fontSize="10" textAnchor="middle">
+                  <rect x={x} y={y} width="22" height={h} rx="6" fill={onTarget ? 'var(--emerald)' : 'var(--indigo)'} />
+                  <text x={x + 11} y="114" fill={d === getTodayISO() ? 'var(--text-primary)' : 'var(--text-muted)'} fontSize="10" textAnchor="middle">
                     {formatShortDay(d)}
                   </text>
                 </g>
               );
             })}
           </svg>
+        </div>
         </div>
 
         {/* Optional Rokok / Vape Progress */}
@@ -248,14 +270,14 @@ export function ProgressScreen() {
                   const x = 22 + idx * 43;
                   const h = total === 0 ? 6 : Math.max(14, Math.round((total / maxNic7) * 68));
                   const y = 90 - h;
-                  const color = total === 0 ? '#22C55E' : combinedLimit > 0 && total > combinedLimit ? '#F43F5E' : '#F59E0B';
+                  const color = total === 0 ? 'var(--emerald)' : combinedLimit > 0 && total > combinedLimit ? 'var(--rose)' : 'var(--amber)';
                   return (
                     <g key={d}>
                       <rect x={x} y={y} width="22" height={h} rx="6" fill={color} />
                       {total > 0 && (
-                        <text x={x + 11} y={y - 4} fill="#F3F6FA" fontSize="9.5" textAnchor="middle">{total}</text>
+                        <text x={x + 11} y={y - 4} fill="var(--text-primary)" fontSize="9.5" textAnchor="middle">{total}</text>
                       )}
-                      <text x={x + 11} y="108" fill={d === getTodayISO() ? '#F3F6FA' : '#64748B'} fontSize="10" textAnchor="middle">
+                      <text x={x + 11} y="108" fill={d === getTodayISO() ? 'var(--text-primary)' : 'var(--text-muted)'} fontSize="10" textAnchor="middle">
                         {formatShortDay(d)}
                       </text>
                     </g>
@@ -288,18 +310,65 @@ export function ProgressScreen() {
           </div>
         )}
 
-        {/* AI Weekly Review */}
-        <div className="card card-emerald" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-          <div className="between">
-            <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--emerald)' }}>Review Mingguan Coach AI</span>
-            <Sparkles size={15} color="#22C55E" />
+        {/* Review & Calorie/Protein Analytics Grid */}
+        <div className="desk-grid-2">
+          {/* AI Weekly Review */}
+          <div className="card card-emerald" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+            <div className="between">
+              <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--emerald)' }}>Review Mingguan Coach AI</span>
+              <Sparkles size={15} color="#22C55E" />
+            </div>
+            <p className="subtext" style={{ color: 'var(--text-primary)', fontSize: 12.2 }}>
+              {state.weeklyReview?.text || 'Catat makan, tidur, atau latihanmu lalu tekan tombol di bawah untuk mendapatkan evaluasi pribadi dari Gemini AI.'}
+            </p>
+            <button className="btn btn-secondary btn-sm" onClick={handleGenerateReview} disabled={reviewLoading}>
+              {reviewLoading ? 'Menganalisis...' : 'Buat Review Mingguan (Gemini AI)'}
+            </button>
           </div>
-          <p className="subtext" style={{ color: 'var(--text-primary)', fontSize: 12.2 }}>
-            {state.weeklyReview?.text || 'Catat makan, tidur, atau latihanmu lalu tekan tombol di bawah untuk mendapatkan evaluasi pribadi dari Gemini AI.'}
-          </p>
-          <button className="btn btn-secondary btn-sm" onClick={handleGenerateReview} disabled={reviewLoading}>
-            {reviewLoading ? 'Menganalisis...' : 'Buat Review Mingguan (Gemini AI)'}
-          </button>
+
+          {/* New Desktop/Pro Analytics: Daily Calories & Protein vs Target */}
+          <div className="card">
+            <div className="between" style={{ marginBottom: 8 }}>
+              <span className="h2" style={{ fontSize: 13.5 }}>Kalori Harian vs Target (7 Hari)</span>
+              <span className="badge badge-emerald">Rata P: {avgProtein7}g</span>
+            </div>
+            <svg width="100%" height="122" viewBox="0 0 320 122">
+              {(() => {
+                const targetY = Math.max(18, Math.round(98 - (targets.calorieTarget / maxCal7) * 74));
+                return (
+                  <line
+                    x1="16"
+                    y1={targetY}
+                    x2="304"
+                    y2={targetY}
+                    stroke="#F59E0B"
+                    strokeDasharray="5 4"
+                    strokeOpacity="0.7"
+                  />
+                );
+              })()}
+              {last7.map((d, idx) => {
+                const total = state.foodLogs.filter((f) => f.date === d).reduce((s, x) => s + x.calories, 0);
+                const x = 22 + idx * 43;
+                const h = total === 0 ? 6 : Math.max(12, Math.round((total / maxCal7) * 74));
+                const y = 98 - h;
+                const color = total === 0 ? 'var(--bg-elevated)' : total > targets.calorieTarget ? 'var(--rose)' : 'var(--amber)';
+                return (
+                  <g key={d}>
+                    <rect x={x} y={y} width="22" height={h} rx="6" fill={color} />
+                    {total > 0 && (
+                      <text x={x + 11} y={Math.max(12, y - 4)} fill="var(--text-secondary)" fontSize="8.5" textAnchor="middle">
+                        {Math.round(total / 100) / 10}k
+                      </text>
+                    )}
+                    <text x={x + 11} y="114" fill={d === getTodayISO() ? 'var(--text-primary)' : 'var(--text-muted)'} fontSize="10" textAnchor="middle">
+                      {formatShortDay(d)}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          </div>
         </div>
       </div>
 

@@ -11,6 +11,7 @@ export function createDefaultState(): AppState {
   return {
     version: 1,
     updatedAt: Date.now(),
+    theme: 'dark',
     sectionUpdatedAt: {},
     onboardingDone: false,
     profile: {
@@ -98,6 +99,7 @@ function migrateState(raw: AppState): AppState {
       : oldModel;
   return {
     ...merged,
+    theme: merged.theme === 'light' ? 'light' : 'dark',
     sectionUpdatedAt: { ...(merged.sectionUpdatedAt || {}) },
     gdrive: { ...base.gdrive, ...(merged.gdrive || {}), syncScheduleTime: merged.gdrive?.syncScheduleTime || '02:00' },
     ai: { ...base.ai, ...merged.ai, model: upgradedModel },
@@ -197,6 +199,7 @@ export function parseAndValidateBackup(rawText: string): AppState {
       apiKey: candidate.ai?.apiKey || base.ai.apiKey,
     },
     gdrive: { ...base.gdrive, ...candidate.gdrive, syncScheduleTime: candidate.gdrive?.syncScheduleTime || '02:00' },
+    theme: candidate.theme === 'light' ? 'light' : 'dark',
     sectionUpdatedAt: { ...(candidate.sectionUpdatedAt || {}) },
     foodLogs: Array.isArray(candidate.foodLogs) ? candidate.foodLogs : [],
     workoutLogs: Array.isArray(candidate.workoutLogs) ? candidate.workoutLogs : [],

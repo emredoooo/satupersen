@@ -26,9 +26,23 @@ import type {
   ReminderItem,
   ScreenId,
   SleepLog,
+  ThemeMode,
   UserProfile,
   WorkoutLog,
 } from '../types/app';
+
+function applyDomTheme(mode: ThemeMode) {
+  document.documentElement.dataset.theme = mode;
+  try {
+    localStorage.setItem('satu-persen-theme', mode);
+  } catch {
+    // ignore storage errors
+  }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', mode === 'light' ? '#F4F7FB' : '#0B0F14');
+  }
+}
 
 interface AppContextValue {
   state: AppState;
@@ -39,6 +53,8 @@ interface AppContextValue {
   setCoachDraft: (t: string) => void;
   toast: string | null;
   showToast: (msg: string) => void;
+  theme: ThemeMode;
+  toggleTheme: (origin?: { x: number; y: number }) => void;
   syncing: boolean;
   updateProfile: (patch: Partial<UserProfile>, markOnboarded?: boolean) => void;
   updateAi: (patch: Partial<AiConfig>) => void;
@@ -75,11 +91,70 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [coachDraft, setCoachDraft] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      return localStorage.getItem('satu-persen-theme') === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const toastTimer = useRef<number | null>(null);
   const stateRef = useRef(state);
   const syncLockRef = useRef(false);
 
   stateRef.current = state;
+
+  const toggleTheme = useCallback((origin?: { x: number; y: number }) => {
+    const next: ThemeMode = theme === 'light' ? 'dark' : 'light';
+    const x = origin?.x ?? window.innerWidth / 2;
+    const y = origin?.y ?? window.innerHeight / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+
+    const commitTheme = () => {
+      applyDomTheme(next);
+      setTheme(next);
+      setState((prev) => ({ ...prev, theme: next }));
+    };
+
+    const docWithVT = document as Document & {
+      startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> };
+    };
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    if (docWithVT.startViewTransition && !prefersReduced) {
+      const vt = docWithVT.startViewTransition(() => {
+        commitTheme();
+      });
+      vt.ready
+        .then(() => {
+          document.documentElement.animate(
+            {
+              clipPath: [
+                `circle(0px at ${x}px ${y}px)`,
+                `circle(${endRadius}px at ${x}px ${y}px)`,
+              ],
+            },
+            {
+              duration: 540,
+              easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+              pseudoElement: '::view-transition-new(root)',
+            }
+          );
+        })
+        .catch(() => {});
+    } else {
+      document.documentElement.classList.add('theme-transitioning');
+      commitTheme();
+      window.setTimeout(() => {
+        document.documentElement.classList.remove('theme-transitioning');
+      }, 400);
+    }
+  }, [theme]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -90,6 +165,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     loadAppState().then((initial) => {
       setState(initial);
+      const savedLocal = (() => {
+        try {
+          return localStorage.getItem('satu-persen-theme');
+        } catch {
+          return null;
+        }
+      })();
+      const resolvedTheme: ThemeMode =
+        savedLocal === 'light' || savedLocal === 'dark'
+          ? savedLocal
+          : initial.theme === 'light'
+          ? 'light'
+          : 'dark';
+      applyDomTheme(resolvedTheme);
+      setTheme(resolvedTheme);
       setScreen(initial.onboardingDone ? 'home' : 'onboarding');
       setLoaded(true);
     });
@@ -595,6 +685,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setCoachDraft,
         toast,
         showToast,
+        theme,
+        toggleTheme,
         syncing,
         updateProfile,
         updateAi,

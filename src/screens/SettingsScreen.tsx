@@ -6,6 +6,7 @@ import { calculateBasalTargets, formatNumberID } from '../lib/basal';
 import { scheduleLocalReminders } from '../lib/notifications';
 import { exportBackupJson, parseAndValidateBackup } from '../lib/storage';
 import type { CoachTone, VapeTrackMode } from '../types/app';
+import { ThemeToggleButton } from '../components/ThemeToggleButton';
 
 export function SettingsScreen() {
   const {
@@ -89,7 +90,9 @@ export function SettingsScreen() {
         <span className="badge badge-emerald">Lokal v1.0</span>
       </header>
 
-      <div className="screen-scroll" style={{ paddingTop: 2 }}>
+      <div className="screen-scroll" style={{ paddingTop: 12 }}>
+        <div className="desk-grid-2">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
         {/* Profil Basal */}
         <div className="card">
           <div className="between">
@@ -135,7 +138,15 @@ export function SettingsScreen() {
 
         {/* Gaya Coach */}
         <div className="card">
-          <div className="h2" style={{ marginBottom: 8 }}>Gaya Komunikasi Coach AI</div>
+          <div className="between" style={{ marginBottom: 10 }}>
+            <div>
+              <div className="h2">Tampilan Aplikasi</div>
+              <div className="muted">Night Mode nyaman malam, Light Mode segar siang</div>
+            </div>
+            <ThemeToggleButton />
+          </div>
+          <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
+            <div className="h2" style={{ marginBottom: 8 }}>Gaya Komunikasi Coach AI</div>
           <div className="seg-control">
             {(['Santai', 'Suportif & Tegas', 'Tegas'] as CoachTone[]).map((tone) => (
               <button
@@ -149,6 +160,7 @@ export function SettingsScreen() {
                 {tone}
               </button>
             ))}
+          </div>
           </div>
         </div>
 
@@ -270,7 +282,9 @@ export function SettingsScreen() {
             </div>
           )}
         </div>
+          </div>
 
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
         {/* Google Drive Auto-Sync & Backup */}
         <div className="card card-emerald" style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
           <div className="between">
@@ -410,6 +424,8 @@ export function SettingsScreen() {
           </a>
           <div className="muted" style={{ fontSize: 10.5, marginTop: 2 }}>
             sociabuzz.com/emredoooo/donate
+          </div>
+        </div>
           </div>
         </div>
       </div>

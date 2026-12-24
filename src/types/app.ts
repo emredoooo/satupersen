@@ -2,7 +2,8 @@ export type Gender = 'male' | 'female';
 export type GoalType = 'cut' | 'maintain' | 'gain';
 export type CoachTone = 'Santai' | 'Suportif & Tegas' | 'Tegas';
 export type GeminiModel = string;
-export type ScreenId = 'onboarding' | 'setup-ai' | 'home' | 'coach' | 'workout' | 'progress' | 'settings';
+export type ThemeMode = 'dark' | 'light';
+export type ScreenId = 'onboarding' | 'setup-ai' | 'home' | 'coach' | 'workout' | 'progress' | 'history' | 'settings';
 export type VapeTrackMode = 'session' | 'cartridge' | 'both';
 export type NicotineType = 'cigarette' | 'vape_session' | 'vape_cartridge';
 
@@ -153,6 +154,7 @@ export interface WorkoutOverride {
 export interface AppState {
   version: number;
   updatedAt: number;
+  theme?: ThemeMode;
   sectionUpdatedAt?: SectionTimestamps;
   onboardingDone: boolean;
   profile: UserProfile;
